@@ -1,0 +1,35 @@
+{
+  "_nota": "Scritto dalla dashboard a ogni Segui/Togli: non modificarlo a mano. La raccolta nel cloud segue queste carte, anche fuori dalle espansioni di config.toml.",
+  "carte": [
+    {
+      "blueprint_id": 376032,
+      "expansion_id": 4454,
+      "nome": "Monkey.D.Luffy",
+      "set": "op15"
+    },
+    {
+      "blueprint_id": 408448,
+      "expansion_id": 4817,
+      "nome": "Mr.0 & Ms. All Sunday",
+      "set": "op18"
+    },
+    {
+      "blueprint_id": 408450,
+      "expansion_id": 4817,
+      "nome": "Mr.1 & Miss Doublefinger",
+      "set": "op18"
+    },
+    {
+      "blueprint_id": 408520,
+      "expansion_id": 4817,
+      "nome": "Monkey.D.Luffy",
+      "set": "op18"
+    },
+    {
+      "blueprint_id": 423173,
+      "expansion_id": 4817,
+      "nome": "Mr.1 & Miss Doublefinger",
+      "set": "op18"
+    }
+  ]
+}
