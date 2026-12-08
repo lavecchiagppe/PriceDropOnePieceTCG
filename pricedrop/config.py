@@ -57,6 +57,10 @@ class Settings:
     # Senza questo le SR da meno di un euro sparivano insieme ai comuni.
     track_rarities: tuple[str, ...] = ()
     database_path: Path = PROJECT_ROOT / "data" / "pricedrop.db"
+    # Elenco delle carte seguite pubblicato dalla dashboard su main (vedi
+    # followed.py). None, il default, vuol dire "nessun file": e' il caso dei
+    # test, che non devono leggere quello vero del repository.
+    followed_path: Path | None = None
     web_port: int = 8000
     telegram_bot_token: str | None = None
     telegram_chat_id: str | None = None
@@ -145,6 +149,7 @@ def load_settings(
         expansion_ids=_as_tuple(monitor.get("expansion_ids"), int),
         track_rarities=_as_tuple(monitor.get("track_rarities"), str),
         database_path=database_path,
+        followed_path=PROJECT_ROOT / "seguite.json",
         web_port=int(os.getenv("WEB_PORT") or 8000),
         telegram_bot_token=(os.getenv("TELEGRAM_BOT_TOKEN") or "").strip() or None,
         telegram_chat_id=(os.getenv("TELEGRAM_CHAT_ID") or "").strip() or None,

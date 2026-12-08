@@ -342,6 +342,12 @@
   }
   input::placeholder { color: var(--muted); }
   input[type="search"]:focus, input[type="text"]:focus { border-color: var(--accent); }
+  select {
+    font: inherit; padding: 8px 12px; border-radius: var(--radius-sm);
+    border: 1px solid var(--border-strong); background: var(--surface); color: var(--text);
+    min-width: 240px; max-width: 100%;
+  }
+  select:focus { border-color: var(--accent); }
 
   /* ---------------------------------------------------------------
      Grafici SVG generati lato server

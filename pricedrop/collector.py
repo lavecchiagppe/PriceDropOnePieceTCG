@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 from . import db, rules
+from .followed import followed_cards
 from .config import Settings
 from .listings import Quote, build_quote
 from .notifiers.base import Notifier, notify_all
@@ -28,6 +29,11 @@ MAX_VERIFICATIONS = 60
 # gia un affare, e senza margine non la guarderemmo mai.
 VERIFY_MARGIN = 0.7
 
+# Tetto alle carte seguite fuori dai set monitorati: ognuna costa una chiamata
+# a ciclo. Oltre questo numero conviene monitorare l'espansione intera, che
+# costa una chiamata sola per tutto il set.
+MAX_FOLLOWED_EXTRAS = 40
+
 
 @dataclass(slots=True)
 class CollectResult:
@@ -41,6 +47,8 @@ class CollectResult:
     notifications_sent: dict[str, int] = field(default_factory=dict)
     trend_rule_active: bool = False
     verified: int = 0
+    # Carte seguite raccolte una per una, fuori dai set monitorati.
+    followed_extras: int = 0
 
     @property
     def expansion_count(self) -> int:
@@ -154,6 +162,82 @@ def watched_cards(conn) -> set[int]:
     }
 
 
+def quotes_for_followed_extras(
+    conn,
+    provider: PriceProvider,
+    settings: Settings,
+    extras: dict[int, int | None],
+) -> tuple[list[Quote], int, int]:
+    """Quotazioni delle carte seguite che stanno fuori dai set monitorati.
+
+    Per queste il book dell'espansione non si scarica: sarebbe una chiamata
+    pesante per una carta sola. Si legge invece il book della singola carta,
+    che e' anche l'endpoint con i prezzi piu' freschi.
+
+    L'anagrafica serve prima degli snapshot (chiave esterna) e per mostrare
+    nome e immagine: si scarica solo per le espansioni di cui manca qualche
+    carta, quindi di norma una volta sola, al primo ciclo dopo il "Segui".
+
+    Restituisce quotazioni, carte viste e carte scartate per mercato sottile.
+    """
+    if not extras:
+        return [], 0, 0
+
+    if len(extras) > MAX_FOLLOWED_EXTRAS:
+        logger.warning(
+            "%s carte seguite fuori dai set monitorati, ne raccolgo %s: "
+            "conviene aggiungere le loro espansioni a config.toml",
+            len(extras),
+            MAX_FOLLOWED_EXTRAS,
+        )
+        extras = dict(sorted(extras.items())[:MAX_FOLLOWED_EXTRAS])
+
+    def known_cards() -> set[int]:
+        return {
+            int(row["blueprint_id"])
+            for row in conn.execute("SELECT blueprint_id FROM cards")
+        }
+
+    known = known_cards()
+    missing_expansions = {
+        expansion
+        for blueprint_id, expansion in extras.items()
+        if blueprint_id not in known and expansion is not None
+    }
+    for expansion_id in sorted(missing_expansions):
+        db.upsert_cards(conn, provider.blueprints(expansion_id))
+    if missing_expansions:
+        known = known_cards()
+
+    quotes: list[Quote] = []
+    skipped = 0
+    for blueprint_id in sorted(extras):
+        if blueprint_id not in known:
+            logger.warning(
+                "Carta seguita %s sconosciuta al catalogo: la salto", blueprint_id
+            )
+            skipped += 1
+            continue
+        listings = provider.listings_by_blueprint(
+            blueprint_id, language=settings.language
+        )
+        quote = build_quote(
+            listings,
+            reference_window=settings.outlier.reference_window,
+            min_comparables=settings.outlier.min_comparables,
+            conditions=settings.filters.conditions,
+            language=settings.language,
+            require_cardtrader_zero=settings.filters.require_cardtrader_zero,
+            exclude_graded=settings.filters.exclude_graded,
+        )
+        if quote is None:
+            skipped += 1
+            continue
+        quotes.append(quote)
+
+    return quotes, len(extras), skipped
+
+
 def refresh_candidates(
     provider: PriceProvider,
     settings: Settings,
@@ -254,7 +338,10 @@ def collect(
             )
 
             all_quotes: list[Quote] = []
-            watched = watched_cards(conn)
+            # La watchlist locale piu' le carte pubblicate in seguite.json:
+            # nel cloud la prima e' vuota, in locale il file puo' mancare.
+            followed = followed_cards(conn, settings.followed_path)
+            watched = set(followed)
 
             for expansion in result.expansions:
                 expansion_id = int(expansion["id"])
@@ -293,6 +380,33 @@ def collect(
                 logger.info(
                     "%s: %s carte, %s snapshot, %s scartate",
                     label,
+                    seen,
+                    saved,
+                    skipped,
+                )
+
+            # Riletta ora: l'anagrafica dei set monitorati e' appena stata
+            # salvata, e una carta seguita che prima risultava senza set
+            # adesso ha il suo. Senza, verrebbe raccolta due volte.
+            followed = followed_cards(conn, settings.followed_path)
+            monitored_ids = {int(item["id"]) for item in result.expansions}
+            extras = {
+                blueprint_id: expansion
+                for blueprint_id, expansion in followed.items()
+                if expansion not in monitored_ids
+            }
+            quotes, seen, skipped = quotes_for_followed_extras(
+                conn, provider, settings, extras
+            )
+            if seen:
+                saved = db.insert_snapshots(conn, quotes)
+                all_quotes.extend(quotes)
+                result.followed_extras = seen
+                result.cards_seen += seen
+                result.snapshots_saved += saved
+                result.skipped_thin += skipped
+                logger.info(
+                    "Carte seguite di altri set: %s carte, %s snapshot, %s scartate",
                     seen,
                     saved,
                     skipped,

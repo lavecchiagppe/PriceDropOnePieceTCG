@@ -99,11 +99,13 @@ def summary(conn: sqlite3.Connection) -> Summary:
 
 
 def expansions(conn: sqlite3.Connection) -> list[sqlite3.Row]:
-    """Le espansioni monitorate, con quante carte quotate ha ognuna.
+    """Le espansioni con carte quotate, con quante ne ha ognuna.
 
     Serve al filtro della dashboard: mostra solo i set che hanno davvero
     qualcosa da vedere, cosi un set appena aggiunto non compare vuoto prima
-    del primo ciclo di raccolta.
+    del primo ciclo di raccolta. Non solo quelli monitorati: una carta seguita
+    di un'altra espansione porta con se' il suo set, altrimenti non si
+    potrebbe filtrarla.
     """
     return conn.execute(
         """
@@ -111,7 +113,7 @@ def expansions(conn: sqlite3.Connection) -> list[sqlite3.Row]:
           FROM expansions e
           LEFT JOIN cards c ON c.expansion_id = e.id
           LEFT JOIN snapshots s ON s.blueprint_id = c.blueprint_id
-         WHERE e.monitored = 1 AND e.code IS NOT NULL
+         WHERE e.code IS NOT NULL AND e.code <> ''
          GROUP BY e.id
         HAVING cards > 0
          ORDER BY e.code
@@ -289,20 +291,82 @@ def card_alerts(
 
 
 def search_cards(
-    conn: sqlite3.Connection, term: str, *, limit: int = 40
+    conn: sqlite3.Connection,
+    term: str,
+    *,
+    expansion_id: int | None = None,
+    limit: int = 40,
 ) -> list[sqlite3.Row]:
-    """Ricerca per nome. Il termine e passato come parametro, non concatenato."""
+    """Ricerca per nome, eventualmente dentro una sola espansione.
+
+    Il termine e passato come parametro, non concatenato. Con un'espansione
+    scelta il termine puo' essere vuoto: si sfoglia il set intero, in ordine
+    di numero di collezione.
+    """
     pattern = f"%{term.strip()}%"
+    clause = ""
+    params: tuple = (pattern,)
+    if expansion_id is not None:
+        clause = " AND c.expansion_id = ?"
+        params += (expansion_id,)
+    order = "c.collector_number, c.name" if expansion_id is not None else "c.name"
     return conn.execute(
-        """
-        SELECT c.blueprint_id, c.name, c.image_url, e.code AS expansion_code
+        f"""
+        SELECT c.blueprint_id, c.name, c.image_url, c.rarity,
+               c.collector_number, e.code AS expansion_code,
+               (w.blueprint_id IS NOT NULL) AS watched
           FROM cards c
           LEFT JOIN expansions e ON e.id = c.expansion_id
-         WHERE c.name LIKE ?
-         ORDER BY c.name
+          LEFT JOIN watchlist w ON w.blueprint_id = c.blueprint_id
+         WHERE c.name LIKE ?{clause}
+         ORDER BY {order}
          LIMIT ?
         """,
-        (pattern, limit),
+        params + (limit,),
+    ).fetchall()
+
+
+def catalog_expansions(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """Tutte le espansioni One Piece note, per scegliere dove cercare.
+
+    La tabella expansions contiene i set di ogni gioco di CardTrader: il gioco
+    giusto si riconosce da quello delle espansioni monitorate. Prima del primo
+    ciclo di raccolta nessuna e' monitorata e l'elenco resta vuoto.
+    `cards` conta l'anagrafica gia' scaricata in locale.
+    """
+    return conn.execute(
+        """
+        SELECT e.id, e.code, e.name, e.monitored,
+               (SELECT COUNT(*) FROM cards c WHERE c.expansion_id = e.id) AS cards
+          FROM expansions e
+         WHERE e.game_id IN (SELECT game_id FROM expansions WHERE monitored = 1)
+           AND e.code IS NOT NULL AND e.code <> ''
+         ORDER BY e.monitored DESC, e.code
+        """
+    ).fetchall()
+
+
+def watchlist_pending(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """Carte seguite che non hanno ancora un prezzo.
+
+    Succede a una carta di un altro set appena seguita, finche' il primo ciclo
+    di raccolta non la passa, e a una carta dal mercato troppo sottile per un
+    prezzo di riferimento.
+    """
+    return conn.execute(
+        """
+        SELECT w.blueprint_id, w.added_at, c.name AS card_name,
+               c.image_url, c.rarity, e.code AS expansion_code
+          FROM watchlist w
+          LEFT JOIN cards c ON c.blueprint_id = w.blueprint_id
+          LEFT JOIN expansions e ON e.id = c.expansion_id
+         WHERE NOT EXISTS (
+               SELECT 1 FROM snapshots s
+                WHERE s.blueprint_id = w.blueprint_id
+                  AND s.reference_price_cents > 0
+         )
+         ORDER BY w.added_at DESC
+        """
     ).fetchall()
 
 

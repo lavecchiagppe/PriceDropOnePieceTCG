@@ -224,6 +224,24 @@ Se `gh` non e' installato o non e' autenticato, il pulsante non compare
 nemmeno, e il resto della dashboard funziona come sempre sui dati che il PC ha
 gia'.
 
+## La watchlist va dal PC al cloud: `seguite.json`
+
+Il sync porta i dati solo dal cloud al PC, quindi la raccolta nel cloud non
+vedrebbe mai la watchlist locale. Serve soprattutto per le carte di espansioni
+non monitorate, che senza questo non riceverebbero mai un prezzo.
+
+Il ponte e' il file `seguite.json` sul branch `main`: a ogni "Segui" o "Togli"
+la dashboard lo riscrive tramite l'API di GitHub (`gh`, gia' autenticato),
+creando un piccolo commit. Il workflow fa checkout di `main` a ogni anello della
+catena, quindi le carte nuove vengono raccolte dall'anello successivo, entro
+un quarto d'ora circa.
+
+- Il file viene scritto solo su GitHub, mai nella cartella locale: per averlo
+  anche qui basta un `git pull`, senza conflitti.
+- Lo stato dell'ultimo invio, e un pulsante "Invia ora" per riprovare, stanno
+  in cima alla pagina Watchlist.
+- Il commit non lancia nessun workflow: `raccolta.yml` non reagisce ai push.
+
 ## Cose da sapere
 
 - **Il cron di GitHub e "best effort".** Nelle ore di punta un ciclo puo partire

@@ -658,3 +658,134 @@ def test_card_registry_keeps_rarity_and_collector_number(tmp_path):
         ).fetchone()
     assert row["rarity"] == "Super Rare"
     assert row["collector_number"] == "OP09-5003"
+
+
+# -- carte seguite di altre espansioni ---------------------------------------
+
+
+def write_followed(path, *entries) -> None:
+    import json
+
+    path.write_text(
+        json.dumps(
+            {
+                "carte": [
+                    {"blueprint_id": bp, "expansion_id": exp} for bp, exp in entries
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+def books_with_a_card_outside_the_monitored_sets() -> dict:
+    books = books_with_one_good_and_one_thin_card()
+    # 8001 sta in op10, che non e' fra le espansioni monitorate.
+    books[3300] = {8001: [listing(300 + i, 8001, 2000) for i in range(6)]}
+    return books
+
+
+def test_a_followed_card_of_another_set_gets_a_snapshot(tmp_path):
+    followed = tmp_path / "seguite.json"
+    write_followed(followed, (8001, 3300))
+    settings = make_settings(tmp_path, followed_path=followed)
+    provider = FakeProvider(books_with_a_card_outside_the_monitored_sets())
+
+    result = collect(settings, provider)
+
+    assert result.followed_extras == 1
+    with db.session(settings.database_path) as conn:
+        snapshot = conn.execute(
+            "SELECT min_price_cents FROM snapshots WHERE blueprint_id = 8001"
+        ).fetchone()
+        card = conn.execute(
+            "SELECT expansion_id FROM cards WHERE blueprint_id = 8001"
+        ).fetchone()
+    assert snapshot["min_price_cents"] == 2000
+    assert card["expansion_id"] == 3300
+
+
+def test_the_whole_book_of_the_other_set_is_not_downloaded(tmp_path):
+    """Una carta sola non vale la chiamata pesante per l'intera espansione."""
+    followed = tmp_path / "seguite.json"
+    write_followed(followed, (8001, 3300))
+    settings = make_settings(tmp_path, followed_path=followed)
+    provider = FakeProvider(books_with_a_card_outside_the_monitored_sets())
+
+    collect(settings, provider)
+
+    assert provider.expansion_calls == [3200]
+    assert 8001 in provider.blueprint_calls
+
+
+def test_the_registry_of_the_other_set_is_downloaded_only_once(tmp_path):
+    followed = tmp_path / "seguite.json"
+    write_followed(followed, (8001, 3300))
+    settings = make_settings(tmp_path, followed_path=followed)
+
+    class CountingProvider(FakeProvider):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.registry_calls: list[int] = []
+
+        def blueprints(self, expansion_id):
+            self.registry_calls.append(expansion_id)
+            return super().blueprints(expansion_id)
+
+    provider = CountingProvider(books_with_a_card_outside_the_monitored_sets())
+    collect(settings, provider)
+    collect(settings, provider)
+
+    assert provider.registry_calls.count(3300) == 1
+
+
+def test_the_local_watchlist_counts_as_followed_too(tmp_path):
+    """In locale la watchlist sta nel database e il file puo' mancare."""
+    settings = make_settings(tmp_path)
+    provider = FakeProvider(books_with_a_card_outside_the_monitored_sets())
+    with db.session(settings.database_path) as conn:
+        db.upsert_expansions(conn, EXPANSIONS)
+        db.upsert_cards(conn, provider.blueprints(3300))
+        conn.execute(
+            "INSERT INTO watchlist (blueprint_id, added_at) "
+            "VALUES (8001, '2026-11-01T00:00:00+00:00')"
+        )
+
+    result = collect(settings, provider)
+
+    assert result.followed_extras == 1
+
+
+def test_a_followed_card_of_another_set_can_raise_an_alert(tmp_path):
+    followed = tmp_path / "seguite.json"
+    write_followed(followed, (8001, 3300))
+    settings = make_settings(tmp_path, followed_path=followed)
+    books = books_with_a_card_outside_the_monitored_sets()
+    books[3300][8001].insert(0, listing(399, 8001, 900))
+    provider = FakeProvider(books)
+
+    result = collect(settings, provider)
+
+    assert 8001 in {alert.blueprint_id for alert in result.alerts}
+
+
+def test_a_followed_card_inside_a_monitored_set_is_not_collected_twice(tmp_path):
+    followed = tmp_path / "seguite.json"
+    write_followed(followed, (5001, 3200))
+    settings = make_settings(tmp_path, followed_path=followed)
+    provider = FakeProvider(books_with_one_good_and_one_thin_card())
+
+    result = collect(settings, provider)
+
+    assert result.followed_extras == 0
+    assert provider.blueprint_calls.count(5001) == 1
+
+
+def test_a_broken_followed_file_does_not_stop_the_collection(tmp_path):
+    followed = tmp_path / "seguite.json"
+    followed.write_text("{non e' json", encoding="utf-8")
+    settings = make_settings(tmp_path, followed_path=followed)
+
+    result = collect(settings, FakeProvider(books_with_one_good_and_one_thin_card()))
+
+    assert result.snapshots_saved == 1

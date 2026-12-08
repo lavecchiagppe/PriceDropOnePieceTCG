@@ -68,6 +68,23 @@ carta si vede l'andamento del prezzo minimo e del riferimento, e la si puo
 aggiungere alla watchlist. Il pulsante "Raccogli ora" lancia un ciclo
 immediato.
 
+### Seguire carte di altre espansioni
+
+La watchlist non e' limitata ai set di `config.toml`. Su **Cerca** il menu
+accanto al campo elenca tutte le espansioni One Piece di CardTrader: scegliendo
+un set non monitorato, la sua anagrafica viene scaricata una volta e resta nel
+database, e le carte si possono sfogliare e seguire come le altre.
+
+Queste carte la raccolta le legge una per una (una chiamata per carta a ciclo,
+al massimo 40), senza scaricare il book dell'intero set. Se ne segui molte
+dello stesso set, conviene aggiungerlo a `config.toml`: una chiamata sola per
+tutte. Finche' non hanno il primo prezzo compaiono nella watchlist sotto
+"In attesa del primo prezzo".
+
+Perche' la raccolta nel cloud le veda, la dashboard pubblica la watchlist nel
+file `seguite.json` sul branch `main` del repository, tramite `gh`, a ogni
+"Segui" o "Togli" (vedi CLOUD.md). Il file non va modificato a mano.
+
 ## Avvio automatico in background
 
 Due strade, alternative fra loro:

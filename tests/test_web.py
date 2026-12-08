@@ -594,3 +594,125 @@ def test_supply_series_can_be_filtered(two_sets):
         only_eb05 = analysis.supply_series(conn, days=30, expansion_code="eb05")
     assert everything and only_eb05
     assert only_eb05 != everything
+
+
+# -- carte di altre espansioni -----------------------------------------------
+
+
+class CatalogProvider:
+    """Finto CardTrader che sa dare solo l'anagrafica di un set."""
+
+    def __init__(self, fail: bool = False):
+        self.fail = fail
+        self.calls: list[int] = []
+
+    def blueprints(self, expansion_id):
+        self.calls.append(expansion_id)
+        if self.fail:
+            raise RuntimeError("rete assente")
+        return [
+            {
+                "id": 700001,
+                "name": "Portgas.D.Ace",
+                "expansion_id": expansion_id,
+                "fixed_properties": {
+                    "collector_number": "OP02-013",
+                    "onepiece_rarity": "Super Rare",
+                },
+            }
+        ]
+
+
+def add_other_expansions(settings: Settings) -> None:
+    with db.session(settings.database_path) as conn:
+        conn.executemany(
+            "INSERT INTO expansions (id, game_id, code, name, monitored, "
+            "updated_at) VALUES (?, ?, ?, ?, 0, '2026-11-01T00:00:00+00:00')",
+            [
+                (3001, 15, "op02", "Paramount War"),
+                (100, 1, "grn", "Guilds of Ravnica"),
+            ],
+        )
+
+
+@pytest.fixture
+def catalog(settings):
+    add_other_expansions(settings)
+    provider = CatalogProvider()
+    with TestClient(create_app(settings, provider_factory=lambda: provider)) as test_client:
+        yield test_client, provider
+
+
+def test_search_offers_only_one_piece_expansions(catalog):
+    client, _ = catalog
+    response = client.get("/search")
+    assert "Paramount War" in response.text
+    assert "Guilds of Ravnica" not in response.text
+
+
+def test_browsing_another_expansion_downloads_its_cards(catalog):
+    client, provider = catalog
+    response = client.get("/search?expansion=3001")
+    assert response.status_code == 200
+    assert "Portgas.D.Ace" in response.text
+    assert provider.calls == [3001]
+
+
+def test_the_other_expansion_is_downloaded_only_once(catalog):
+    client, provider = catalog
+    client.get("/search?expansion=3001")
+    client.get("/search?expansion=3001&q=ace")
+    assert provider.calls == [3001]
+
+
+def test_a_card_of_another_expansion_can_be_followed(catalog, settings):
+    client, _ = catalog
+    client.get("/search?expansion=3001")
+    response = client.post(
+        "/watchlist/700001", data={"back": "/search?expansion=3001"}
+    )
+    assert "Seguita" in response.text
+
+    page = client.get("/watchlist")
+    assert "In attesa del primo prezzo" in page.text
+    assert "Portgas.D.Ace" in page.text
+
+
+def test_an_unknown_expansion_id_is_ignored(catalog):
+    client, provider = catalog
+    response = client.get("/search?expansion=999999")
+    assert response.status_code == 200
+    assert provider.calls == []
+
+
+def test_a_download_failure_is_explained(settings):
+    add_other_expansions(settings)
+    provider = CatalogProvider(fail=True)
+    with TestClient(create_app(settings, provider_factory=lambda: provider)) as client:
+        response = client.get("/search?expansion=3001")
+    assert response.status_code == 200
+    assert "Non riesco a scaricare" in response.text
+
+
+def test_search_within_an_expansion_filters_by_name(settings):
+    with db.session(settings.database_path) as conn:
+        rows = queries.search_cards(conn, "Newgate", expansion_id=4769)
+        none = queries.search_cards(conn, "Newgate", expansion_id=1)
+    assert [row["name"] for row in rows] == ["Edward.Newgate"]
+    assert none == []
+
+
+def test_filter_chips_include_a_followed_set_that_is_not_monitored(settings):
+    add_other_expansions(settings)
+    with db.session(settings.database_path) as conn:
+        conn.execute(
+            "INSERT INTO cards (blueprint_id, name, expansion_id, updated_at) "
+            "VALUES (700001, 'Portgas.D.Ace', 3001, '2026-11-01T00:00:00+00:00')"
+        )
+        conn.execute(
+            "INSERT INTO snapshots (blueprint_id, taken_at, currency, "
+            "min_price_cents, reference_price_cents, eligible_count) "
+            "VALUES (700001, '2026-11-22T10:00:00+00:00', 'EUR', 500, 600, 5)"
+        )
+        codes = [row["code"] for row in queries.expansions(conn)]
+    assert "op02" in codes

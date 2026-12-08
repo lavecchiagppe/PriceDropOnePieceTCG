@@ -4,32 +4,70 @@
 
 {% block content %}
 <h1>Cerca una carta</h1>
-<p class="lede">Fra le carte delle espansioni monitorate.</p>
+<p class="lede">
+  Fra le carte delle espansioni monitorate, oppure in qualunque altra
+  espansione One Piece: scegline una dal menu per sfogliarla e seguire le carte
+  che ti interessano. La raccolta prezzi le seguira' una per una, anche se il
+  set non e' in config.toml.
+</p>
 
 <form method="get" action="/search" class="row" style="margin-bottom: 26px">
   <input type="search" name="q" value="{{ term }}" placeholder="Nome della carta, es. Luffy"
-         aria-label="Nome della carta" autofocus>
+         aria-label="Nome della carta" {% if not chosen %}autofocus{% endif %}>
+  <select name="expansion" aria-label="Espansione in cui cercare">
+    <option value="">Espansioni monitorate</option>
+    {% set ns = namespace(other=false) %}
+    {% for exp in catalog %}
+      {% if not exp["monitored"] and not ns.other %}
+        {% set ns.other = true %}
+        <option disabled>──────────</option>
+      {% endif %}
+      <option value="{{ exp['id'] }}" {% if chosen and chosen['id'] == exp['id'] %}selected{% endif %}>
+        {{ exp["code"] | upper }} - {{ exp["name"] }}{% if exp["monitored"] %} (monitorata){% endif %}
+      </option>
+    {% endfor %}
+  </select>
   <button type="submit">{{ ui.icon("search", 15) }} Cerca</button>
 </form>
 
-{% if term %}
+{% if error %}
+<div class="notice warn" role="alert">
+  <span class="icon">{{ ui.icon("alert") }}</span>
+  <span>{{ error }}</span>
+</div>
+{% endif %}
+
+{% if term or chosen %}
 <div class="panel">
-  {{ ui.panel_head('Risultati per "' ~ term ~ '"', "search", results | length) }}
+  {% if chosen %}
+    {% set title = (chosen["code"] | upper) ~ (' - "' ~ term ~ '"' if term else ' - tutte le carte') %}
+  {% else %}
+    {% set title = 'Risultati per "' ~ term ~ '"' %}
+  {% endif %}
+  {{ ui.panel_head(title, "search", results | length,
+                   None if not chosen or chosen["monitored"] else "fuori dai set monitorati: prezzi raccolti carta per carta") }}
   {% if results %}
   <div class="table-scroll">
   <table>
     <thead>
-      <tr><th>Carta</th><th>Set</th><th style="text-align: right">Azione</th></tr>
+      <tr><th>Carta</th><th>Set</th><th>Rarita</th><th style="text-align: right">Azione</th></tr>
     </thead>
     <tbody>
       {% for row in results %}
       <tr>
-        <td>{{ ui.card_cell(row["blueprint_id"], row["name"], row["image_url"]) }}</td>
+        <td>{{ ui.card_cell(row["blueprint_id"], row["name"], row["image_url"], row["collector_number"]) }}</td>
         <td><span class="set-tag">{{ row["expansion_code"] or "?" }}</span></td>
+        <td class="sec">{{ row["rarity"] or "-" }}</td>
         <td style="text-align: right">
           <form method="post" action="/watchlist/{{ row['blueprint_id'] }}">
-            <input type="hidden" name="back" value="/search?q={{ term | urlencode }}">
-            <button type="submit" class="ghost small">Segui</button>
+            <input type="hidden" name="back" value="{{ request.url.path }}{% if request.url.query %}?{{ request.url.query }}{% endif %}">
+            {% if row["watched"] %}
+              <button type="submit" class="ghost small" aria-label="Smetti di seguire {{ row['name'] }}">
+                {{ ui.icon("check", 13) }} Seguita - togli
+              </button>
+            {% else %}
+              <button type="submit" class="ghost small" aria-label="Segui {{ row['name'] }}">Segui</button>
+            {% endif %}
           </form>
         </td>
       </tr>
@@ -39,8 +77,14 @@
   </div>
   {% else %}
     {% call ui.empty_state("Nessuna carta trovata", "search") %}
-      Niente corrisponde a "{{ term }}". Prova con una parte del nome, oppure
-      controlla che l'espansione sia fra quelle monitorate in config.toml.
+      {% if chosen and term %}
+        Nessuna carta di {{ chosen["code"] | upper }} corrisponde a "{{ term }}".
+      {% elif chosen %}
+        Nessuna carta registrata per {{ chosen["code"] | upper }}.
+      {% else %}
+        Niente corrisponde a "{{ term }}" fra le espansioni monitorate. Scegli
+        un'altra espansione dal menu per cercare li'.
+      {% endif %}
     {% endcall %}
   {% endif %}
 </div>

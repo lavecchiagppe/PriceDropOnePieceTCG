@@ -129,6 +129,8 @@ def cmd_collect(settings: Settings) -> int:
     print(f"Snapshot salvati:     {result.snapshots_saved}")
     print(f"Scartate (mercato sottile o prezzo irrilevante): {result.skipped_thin}")
     print(f"Riverificate senza cache: {result.verified}")
+    if result.followed_extras:
+        print(f"Carte seguite di altri set: {result.followed_extras}")
 
     print(f"\nSegnalazioni nuove:   {result.alert_count}")
     for alert in result.alerts[:10]:

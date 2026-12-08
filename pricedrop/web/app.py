@@ -6,7 +6,7 @@ import sqlite3
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import Iterator
+from typing import Callable, Iterator
 from urllib.parse import urlencode
 
 from fastapi import Depends, FastAPI, Form, Request
@@ -15,6 +15,9 @@ from fastapi.templating import Jinja2Templates
 
 from .. import analysis, db, queries
 from ..config import Settings, load_settings
+from ..followed import FollowedPublisher
+from ..providers.base import PriceProvider
+from ..providers.cardtrader import CardTraderProvider
 from ..scheduler import CollectionScheduler
 from ..sync import CloudSync, SyncError
 from .charts import (
@@ -92,11 +95,23 @@ def _when(value: str | None) -> str:
     return moment.astimezone().strftime("%d/%m/%Y %H:%M")
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    *,
+    provider_factory: Callable[[], PriceProvider] | None = None,
+) -> FastAPI:
     settings = settings or load_settings(require_token=False)
     scheduler = CollectionScheduler(settings)
     # La raccolta vera gira nel cloud: questo porta qui i dati che produce.
     cloud = CloudSync(settings)
+    # E questo porta al cloud la watchlist, che senza non la vedrebbe mai.
+    # Funziona alle stesse condizioni del sync: gh e un repository git.
+    publisher = FollowedPublisher(settings, enabled=cloud.enabled)
+
+    def make_provider() -> PriceProvider:
+        if provider_factory is not None:
+            return provider_factory()
+        return CardTraderProvider(settings.cardtrader_token)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -237,7 +252,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             sparklines[row["blueprint_id"]] = sparkline_svg(values)
 
         return page(
-            request, "watchlist.html", rows=rows, sparklines=sparklines, **chosen
+            request,
+            "watchlist.html",
+            rows=rows,
+            sparklines=sparklines,
+            pending=queries.watchlist_pending(conn),
+            publisher=publisher,
+            **chosen,
         )
 
     @app.get("/card/{blueprint_id}", response_class=HTMLResponse)
@@ -270,10 +291,53 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def search_page(
         request: Request,
         q: str = "",
+        expansion: str = "",
         conn: sqlite3.Connection = Depends(get_conn),
     ) -> HTMLResponse:
-        results = queries.search_cards(conn, q) if q.strip() else []
-        return page(request, "search.html", term=q, results=results)
+        catalog = queries.catalog_expansions(conn)
+        chosen = None
+        if expansion.strip().isdigit():
+            wanted = int(expansion)
+            chosen = next((row for row in catalog if row["id"] == wanted), None)
+
+        error = None
+        if chosen is not None and not chosen["cards"]:
+            # Prima volta che si sfoglia questo set: l'anagrafica arriva da
+            # CardTrader e resta nel database, le visite successive non
+            # chiamano piu' l'API.
+            try:
+                provider = make_provider()
+                try:
+                    db.upsert_cards(conn, provider.blueprints(int(chosen["id"])))
+                finally:
+                    close = getattr(provider, "close", None)
+                    if callable(close):
+                        close()
+                conn.commit()
+            except Exception as exc:
+                error = (
+                    "Non riesco a scaricare le carte di questa espansione da "
+                    f"CardTrader: {exc}. Controlla il token in .env."
+                )
+
+        if chosen is not None:
+            results = queries.search_cards(
+                conn, q, expansion_id=int(chosen["id"]), limit=500
+            )
+        elif q.strip():
+            results = queries.search_cards(conn, q)
+        else:
+            results = []
+
+        return page(
+            request,
+            "search.html",
+            term=q,
+            results=results,
+            catalog=catalog,
+            chosen=chosen,
+            error=error,
+        )
 
     @app.get("/market", response_class=HTMLResponse)
     def market_page(
@@ -406,7 +470,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         conn: sqlite3.Connection = Depends(get_conn),
     ) -> RedirectResponse:
         queries.toggle_watchlist(conn, blueprint_id)
+        # Il commit prima della pubblicazione: il thread rilegge la watchlist
+        # con una connessione sua, e deve gia' trovarci la modifica.
+        conn.commit()
+        publisher.publish_in_background()
         return RedirectResponse(_safe_redirect(back), status_code=303)
+
+    @app.post("/watchlist-publish")
+    def publish_watchlist() -> RedirectResponse:
+        # Bloccante, come "Aggiorna dal cloud": chi preme vuole vedere
+        # l'esito al ricaricamento della pagina.
+        try:
+            publisher.publish_now()
+        except SyncError:
+            pass
+        return RedirectResponse("/watchlist", status_code=303)
 
     @app.post("/collect")
     def collect_now(back: str = Form(default="/")) -> RedirectResponse:

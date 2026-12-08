@@ -5,7 +5,9 @@
 {% block content %}
 <h1>Watchlist</h1>
 <p class="lede">
-  Le carte che segui, ordinate per scostamento dal riferimento.
+  Le carte che segui, ordinate per scostamento dal riferimento. Puoi seguire
+  anche carte di espansioni non monitorate: scegli il set dalla pagina
+  <a href="/search">Cerca</a>.
   {% if selected or selected_rarity %}
     Filtrate per
     {%- if selected %} <strong>{{ selected | upper }}</strong>{% endif %}
@@ -15,6 +17,30 @@
 </p>
 
 {{ ui.filters("/watchlist", expansions, selected, rarities, selected_rarity) }}
+
+{% if publisher.enabled %}
+  {% set pub = publisher.state %}
+  <div class="notice{% if pub.error %} warn{% endif %}">
+    <span class="icon">{{ ui.icon("alert" if pub.error else "refresh") }}</span>
+    <span>
+      {% if pub.running %}
+        <strong>Invio della watchlist al cloud in corso.</strong>
+      {% elif pub.error %}
+        <strong>La watchlist non e' arrivata al cloud.</strong> {{ pub.error }}
+      {% elif pub.last_success_at %}
+        <strong>Watchlist inviata al cloud</strong> il {{ pub.last_success_at | when }}:
+        {{ pub.cards }} carte in seguite.json.
+      {% else %}
+        <strong>La raccolta nel cloud legge la watchlist da seguite.json.</strong>
+        Si aggiorna da se' a ogni Segui o Togli.
+      {% endif %}
+      Le carte nuove vengono raccolte dal ciclo successivo.
+      <form method="post" action="/watchlist-publish" style="display: inline">
+        <button type="submit" class="ghost small">Invia ora</button>
+      </form>
+    </span>
+  </div>
+{% endif %}
 
 <div class="panel">
   {{ ui.panel_head("Carte seguite", "bookmark", rows | length,
@@ -66,16 +92,48 @@
     all'ultimo punto, rossa se e scceso. La variazione esatta compare passando
     il mouse sulla traccia.
   </div>
+  {% elif pending %}
+    <div class="panel-note">Nessuna carta seguita ha ancora un prezzo: vedi sotto.</div>
   {% else %}
     {% call ui.empty_state("Nessuna carta seguita", "bookmark") %}
       {% if selected or selected_rarity %}
         Nessuna carta seguita con questi filtri:
         <a href="/watchlist">guarda tutta la watchlist</a>.
       {% else %}
-        Cercane una dalla pagina <a href="/search">Cerca</a> e usa il pulsante
-        "Segui questa carta".
+        Cercane una dalla pagina <a href="/search">Cerca</a>, anche in altre
+        espansioni, e usa il pulsante "Segui".
       {% endif %}
     {% endcall %}
   {% endif %}
 </div>
+
+{% if pending %}
+<div class="panel">
+  {{ ui.panel_head("In attesa del primo prezzo", "clock", pending | length,
+                   "carte appena seguite, o con troppe poche inserzioni per un riferimento") }}
+  <div class="table-scroll">
+  <table>
+    <thead>
+      <tr><th>Carta</th><th>Set</th><th>Rarita</th><th>Seguita dal</th><th></th></tr>
+    </thead>
+    <tbody>
+      {% for row in pending %}
+      <tr>
+        <td>{{ ui.card_cell(row["blueprint_id"], row["card_name"] or row["blueprint_id"], row["image_url"]) }}</td>
+        <td><span class="set-tag">{{ row["expansion_code"] or "?" }}</span></td>
+        <td class="sec">{{ row["rarity"] or "-" }}</td>
+        <td class="sec">{{ row["added_at"] | when }}</td>
+        <td style="text-align: right">
+          <form method="post" action="/watchlist/{{ row['blueprint_id'] }}">
+            <input type="hidden" name="back" value="/watchlist">
+            <button type="submit" class="ghost small">Togli</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+{% endif %}
 {% endblock %}
