@@ -99,6 +99,40 @@ CREATE TABLE IF NOT EXISTS collection (
     FOREIGN KEY (blueprint_id) REFERENCES cards (blueprint_id)
 );
 
+-- Riassunto giornaliero degli snapshot, una riga per carta per giorno UTC.
+-- Con una rilevazione ogni 5 minuti gli snapshot crescono di decine di
+-- migliaia di righe al giorno, e le analisi di Mercato che li rileggevano
+-- tutti a ogni visita impiegavano decine di secondi. Qui c'e' tutto quello che
+-- serve a quelle analisi, gia' aggregato: le somme permettono di ricavare
+-- media e deviazione standard senza tornare alle singole rilevazioni.
+-- E' derivata dagli snapshot e si ricostruisce da se' (refresh_daily).
+CREATE TABLE IF NOT EXISTS daily_prices (
+    blueprint_id            INTEGER NOT NULL,
+    day                     TEXT    NOT NULL,
+    points                  INTEGER NOT NULL,
+    first_at                TEXT    NOT NULL,
+    last_at                 TEXT    NOT NULL,
+    first_reference_cents   REAL    NOT NULL,
+    last_reference_cents    REAL    NOT NULL,
+    last_min_cents          REAL    NOT NULL,
+    low_min_cents           REAL    NOT NULL,
+    high_min_cents          REAL    NOT NULL,
+    sum_min_cents           REAL    NOT NULL,
+    sumsq_min_cents         REAL    NOT NULL,
+    last_eligible           INTEGER NOT NULL,
+    currency                TEXT,
+    PRIMARY KEY (blueprint_id, day)
+);
+
+CREATE INDEX IF NOT EXISTS idx_daily_day ON daily_prices (day);
+
+-- Piccolo deposito chiave/valore per lo stato interno, come il punto fino a
+-- cui gli snapshot sono gia' stati riassunti in daily_prices.
+CREATE TABLE IF NOT EXISTS meta (
+    key     TEXT PRIMARY KEY,
+    value   TEXT
+);
+
 -- Esito di ogni ciclo di raccolta, per diagnosticare i buchi nello storico.
 CREATE TABLE IF NOT EXISTS collection_runs (
     id              INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -160,6 +194,131 @@ def session(path: Path) -> Iterator[sqlite3.Connection]:
         raise
     finally:
         conn.close()
+
+
+def _next_day(day: str) -> str:
+    return (date.fromisoformat(day) + timedelta(days=1)).isoformat()
+
+
+def _rebuild_day(conn: sqlite3.Connection, blueprint_id: int, day: str) -> None:
+    """Ricalcola da capo il riassunto di una carta in un giorno.
+
+    Le tre letture usano l'indice (blueprint_id, taken_at): toccano solo le
+    poche centinaia di rilevazioni di quella carta in quel giorno.
+    """
+    bounds = (blueprint_id, day, _next_day(day))
+    totals = conn.execute(
+        """
+        SELECT COUNT(*) AS points, MIN(taken_at) AS first_at,
+               MAX(taken_at) AS last_at,
+               MIN(min_price_cents) AS low, MAX(min_price_cents) AS high,
+               SUM(min_price_cents) AS total,
+               SUM(min_price_cents * min_price_cents) AS total_sq
+          FROM snapshots
+         WHERE blueprint_id = ? AND taken_at >= ? AND taken_at < ?
+        """,
+        bounds,
+    ).fetchone()
+    if not totals["points"]:
+        conn.execute(
+            "DELETE FROM daily_prices WHERE blueprint_id = ? AND day = ?",
+            (blueprint_id, day),
+        )
+        return
+
+    first = conn.execute(
+        """
+        SELECT reference_price_cents FROM snapshots
+         WHERE blueprint_id = ? AND taken_at >= ? AND taken_at < ?
+         ORDER BY taken_at, id LIMIT 1
+        """,
+        bounds,
+    ).fetchone()
+    last = conn.execute(
+        """
+        SELECT reference_price_cents, min_price_cents, eligible_count, currency
+          FROM snapshots
+         WHERE blueprint_id = ? AND taken_at >= ? AND taken_at < ?
+         ORDER BY taken_at DESC, id DESC LIMIT 1
+        """,
+        bounds,
+    ).fetchone()
+
+    conn.execute(
+        """
+        INSERT OR REPLACE INTO daily_prices (
+            blueprint_id, day, points, first_at, last_at,
+            first_reference_cents, last_reference_cents, last_min_cents,
+            low_min_cents, high_min_cents, sum_min_cents, sumsq_min_cents,
+            last_eligible, currency
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            blueprint_id,
+            day,
+            totals["points"],
+            totals["first_at"],
+            totals["last_at"],
+            first["reference_price_cents"],
+            last["reference_price_cents"],
+            last["min_price_cents"],
+            totals["low"],
+            totals["high"],
+            totals["total"],
+            totals["total_sq"],
+            last["eligible_count"],
+            last["currency"],
+        ),
+    )
+
+
+def refresh_daily(conn: sqlite3.Connection) -> int:
+    """Porta daily_prices in pari con gli snapshot. Restituisce i giorni rifatti.
+
+    Gli snapshot non si modificano mai, si aggiungono soltanto: dalla raccolta
+    locale o dal travaso del cloud, e in entrambi i casi con un id piu' alto di
+    tutti quelli gia' presenti. Basta quindi ricordare fino a che id si e'
+    arrivati e rifare solo le coppie carta/giorno toccate dalle righe nuove.
+    Senza novita' costa una lettura sola; al primo giro dopo l'aggiornamento
+    riassume l'intero storico, una volta per tutte.
+
+    E' un aggiornamento di cortesia: se il database e' occupato in scrittura,
+    di solito dal travaso del cloud che gira in sottofondo, lo salta invece di
+    far aspettare la pagina. Si legge il riassunto di un attimo prima, e il
+    giro successivo recupera.
+    """
+    row = conn.execute(
+        "SELECT value FROM meta WHERE key = 'daily_upto_id'"
+    ).fetchone()
+    upto = int(row["value"]) if row else 0
+    top = conn.execute("SELECT MAX(id) AS top FROM snapshots").fetchone()["top"] or 0
+    if top <= upto:
+        return 0
+
+    conn.execute("SAVEPOINT refresh_daily")
+    try:
+        pairs = conn.execute(
+            """
+            SELECT DISTINCT blueprint_id, substr(taken_at, 1, 10) AS day
+              FROM snapshots
+             WHERE id > ? AND id <= ?
+            """,
+            (upto, top),
+        ).fetchall()
+        for pair in pairs:
+            _rebuild_day(conn, int(pair["blueprint_id"]), pair["day"])
+        conn.execute(
+            "INSERT OR REPLACE INTO meta (key, value) VALUES ('daily_upto_id', ?)",
+            (str(top),),
+        )
+    except sqlite3.OperationalError as exc:
+        conn.execute("ROLLBACK TO refresh_daily")
+        conn.execute("RELEASE refresh_daily")
+        if "locked" in str(exc).lower() or "busy" in str(exc).lower():
+            return 0
+        raise
+    conn.execute("RELEASE refresh_daily")
+    return len(pairs)
 
 
 def upsert_expansions(conn: sqlite3.Connection, expansions: Iterable[dict]) -> int:

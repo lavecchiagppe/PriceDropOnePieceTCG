@@ -4,6 +4,12 @@ Tutto qui dentro dipende dallo storico: senza rilevazioni ripetute nel tempo
 non c'e niente da analizzare. Ogni funzione restituisce anche quanti punti ha
 usato, cosi la pagina puo dire quanto fidarsi invece di mostrare un numero
 nato da due misure.
+
+Le letture passano dal riassunto giornaliero `daily_prices`, non dagli
+snapshot: con una rilevazione ogni 5 minuti questi sono milioni di righe, e
+rileggerli a ogni visita di Mercato costava decine di secondi. Il riassunto
+viene messo in pari all'inizio di ogni funzione (db.refresh_daily), quindi
+non serve ricordarsi di aggiornarlo altrove.
 """
 
 from __future__ import annotations
@@ -11,16 +17,23 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from statistics import median, pstdev
+from math import sqrt
+from statistics import median
+
+from . import db
 
 # Sotto questa soglia di punti un confronto non racconta un andamento.
 MIN_POINTS = 3
 
 
-def _since(days: int) -> str:
-    return (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(
-        timespec="seconds"
-    )
+def _since_day(days: int) -> str:
+    """Primo giorno della finestra.
+
+    Il riassunto e per giorno, quindi la finestra parte dall'inizio del giorno
+    in cui cade "adesso meno N giorni": al massimo qualche ora in piu', mai in
+    meno.
+    """
+    return (datetime.now(timezone.utc) - timedelta(days=days)).date().isoformat()
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,14 +51,15 @@ class Coverage:
 
 
 def coverage(conn: sqlite3.Connection) -> Coverage:
+    db.refresh_daily(conn)
     row = conn.execute(
         """
-        SELECT COUNT(*) AS snapshots,
-               COUNT(DISTINCT substr(taken_at, 1, 10)) AS distinct_days,
+        SELECT SUM(points) AS snapshots,
+               COUNT(DISTINCT day) AS distinct_days,
                COUNT(DISTINCT blueprint_id) AS cards,
-               MIN(taken_at) AS first_at,
-               MAX(taken_at) AS last_at
-          FROM snapshots
+               MIN(first_at) AS first_at,
+               MAX(last_at) AS last_at
+          FROM daily_prices
         """
     ).fetchone()
 
@@ -93,23 +107,22 @@ class Mover:
 
 MOVERS_SQL = """
 WITH windowed AS (
-    SELECT s.blueprint_id, s.taken_at, s.reference_price_cents, s.currency, s.id,
-           ROW_NUMBER() OVER (
-               PARTITION BY s.blueprint_id ORDER BY s.taken_at, s.id
-           ) AS rn_asc,
-           ROW_NUMBER() OVER (
-               PARTITION BY s.blueprint_id ORDER BY s.taken_at DESC, s.id DESC
-           ) AS rn_desc,
-           COUNT(*) OVER (PARTITION BY s.blueprint_id) AS points
-      FROM snapshots s
-     WHERE s.taken_at >= ?
+    SELECT d.blueprint_id, d.day, d.first_reference_cents,
+           d.last_reference_cents, d.currency,
+           ROW_NUMBER() OVER (PARTITION BY d.blueprint_id ORDER BY d.day)
+               AS rn_asc,
+           ROW_NUMBER() OVER (PARTITION BY d.blueprint_id ORDER BY d.day DESC)
+               AS rn_desc,
+           SUM(d.points) OVER (PARTITION BY d.blueprint_id) AS points
+      FROM daily_prices d
+     WHERE d.day >= ?
 )
 SELECT first_row.blueprint_id,
        c.name AS card_name,
        c.image_url AS image_url,
        e.code AS expansion_code,
-       first_row.reference_price_cents AS first_cents,
-       last_row.reference_price_cents AS last_cents,
+       first_row.first_reference_cents AS first_cents,
+       last_row.last_reference_cents AS last_cents,
        first_row.points AS points,
        last_row.currency AS currency
   FROM windowed AS first_row
@@ -119,7 +132,7 @@ SELECT first_row.blueprint_id,
   LEFT JOIN expansions e ON e.id = c.expansion_id
  WHERE first_row.rn_asc = 1
    AND first_row.points >= ?
-   AND first_row.reference_price_cents >= ?
+   AND first_row.first_reference_cents >= ?
 """
 
 
@@ -159,10 +172,11 @@ def movers(
     non significano nulla, per lo stesso motivo per cui la regola di alert ha
     una soglia assoluta.
     """
+    db.refresh_daily(conn)
     clause, extra = filter_clause(expansion_code, rarity)
     rows = conn.execute(
         MOVERS_SQL + clause,
-        (_since(days), min_points, min_reference_cents) + extra,
+        (_since_day(days), min_points, min_reference_cents) + extra,
     ).fetchall()
 
     found = [
@@ -204,19 +218,19 @@ def market_index(
     altrimenti una carta che compare a meta periodo sposterebbe la linea senza
     che il suo prezzo si sia mosso.
     """
+    db.refresh_daily(conn)
     rows = conn.execute(
         """
-        SELECT substr(s.taken_at, 1, 10) AS day,
-               s.blueprint_id,
-               s.reference_price_cents,
+        SELECT d.day,
+               d.blueprint_id,
+               d.last_reference_cents AS reference_price_cents,
                e.code AS expansion_code
-          FROM snapshots s
-          LEFT JOIN cards c ON c.blueprint_id = s.blueprint_id
+          FROM daily_prices d
+          LEFT JOIN cards c ON c.blueprint_id = d.blueprint_id
           LEFT JOIN expansions e ON e.id = c.expansion_id
-         WHERE s.taken_at >= ? AND e.code IS NOT NULL
-         ORDER BY s.taken_at, s.id
+         WHERE d.day >= ? AND e.code IS NOT NULL
         """,
-        (_since(days),),
+        (_since_day(days),),
     ).fetchall()
 
     # Ultimo prezzo di ogni carta in ogni giorno, raggruppato per espansione.
@@ -292,51 +306,50 @@ def volatility(
     media: una oscillazione di 5 euro significa poco su una carta da 500 e
     moltissimo su una da 10.
     """
+    db.refresh_daily(conn)
     clause, extra = filter_clause(expansion_code, rarity)
     rows = conn.execute(
         f"""
-        SELECT s.blueprint_id, s.min_price_cents,
+        SELECT d.blueprint_id,
+               SUM(d.points) AS points,
+               SUM(d.sum_min_cents) AS total,
+               SUM(d.sumsq_min_cents) AS total_sq,
+               MIN(d.low_min_cents) AS low,
+               MAX(d.high_min_cents) AS high,
                c.name AS card_name, c.image_url AS image_url,
                e.code AS expansion_code
-          FROM snapshots s
-          LEFT JOIN cards c ON c.blueprint_id = s.blueprint_id
+          FROM daily_prices d
+          LEFT JOIN cards c ON c.blueprint_id = d.blueprint_id
           LEFT JOIN expansions e ON e.id = c.expansion_id
-         WHERE s.taken_at >= ?{clause}
-         ORDER BY s.taken_at
+         WHERE d.day >= ?{clause}
+         GROUP BY d.blueprint_id
         """,
-        (_since(days),) + extra,
+        (_since_day(days),) + extra,
     ).fetchall()
 
-    grouped: dict[int, list[float]] = {}
-    names: dict[int, tuple[str, str | None, str | None]] = {}
-    for row in rows:
-        blueprint_id = int(row["blueprint_id"])
-        grouped.setdefault(blueprint_id, []).append(float(row["min_price_cents"]))
-        names[blueprint_id] = (
-            row["card_name"] or f"Carta {blueprint_id}",
-            row["expansion_code"],
-            row["image_url"],
-        )
-
     found: list[Volatile] = []
-    for blueprint_id, prices in grouped.items():
-        if len(prices) < min_points:
+    for row in rows:
+        points = int(row["points"] or 0)
+        if points < min_points:
             continue
-        mean = sum(prices) / len(prices)
+        mean = float(row["total"]) / points
         if mean < min_reference_cents:
             continue
-        name, code, image_url = names[blueprint_id]
+        # Deviazione standard di popolazione dalle somme: E[x^2] - E[x]^2.
+        # Il max(..., 0) assorbe gli arrotondamenti su una serie piatta.
+        variance = max(float(row["total_sq"]) / points - mean * mean, 0.0)
+        blueprint_id = int(row["blueprint_id"])
         found.append(
             Volatile(
                 blueprint_id=blueprint_id,
-                card_name=name,
-                image_url=image_url,
-                expansion_code=code,
+                card_name=row["card_name"] or f"Carta {blueprint_id}",
+                image_url=row["image_url"],
+                expansion_code=row["expansion_code"],
                 mean_cents=mean,
-                swing_cents=pstdev(prices),
-                low_cents=min(prices),
-                high_cents=max(prices),
-                points=len(prices),
+                swing_cents=sqrt(variance),
+                low_cents=float(row["low"]),
+                high_cents=float(row["high"]),
+                points=points,
             )
         )
 
@@ -355,22 +368,24 @@ def supply_series(
 
     E una misura dell'offerta: quando sale, di solito i prezzi scendono poco
     dopo. Si usa la mediana per non farsi trascinare dalle carte comunissime.
+    Di ogni carta conta l'offerta a fine giornata, cosi ogni carta pesa uno
+    indipendentemente da quante volte e stata rilevata.
     """
+    db.refresh_daily(conn)
     clause, extra = filter_clause(expansion_code, rarity)
     rows = conn.execute(
         f"""
-        SELECT substr(s.taken_at, 1, 10) AS day, s.eligible_count
-          FROM snapshots s
-          LEFT JOIN cards c ON c.blueprint_id = s.blueprint_id
+        SELECT d.day, d.last_eligible
+          FROM daily_prices d
+          LEFT JOIN cards c ON c.blueprint_id = d.blueprint_id
           LEFT JOIN expansions e ON e.id = c.expansion_id
-         WHERE s.taken_at >= ?{clause}
-         ORDER BY s.taken_at
+         WHERE d.day >= ?{clause}
         """,
-        (_since(days),) + extra,
+        (_since_day(days),) + extra,
     ).fetchall()
 
     grouped: dict[str, list[float]] = {}
     for row in rows:
-        grouped.setdefault(row["day"], []).append(float(row["eligible_count"]))
+        grouped.setdefault(row["day"], []).append(float(row["last_eligible"]))
 
     return [(day, median(values)) for day, values in sorted(grouped.items())]

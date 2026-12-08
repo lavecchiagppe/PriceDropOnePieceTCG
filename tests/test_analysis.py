@@ -311,3 +311,55 @@ def test_market_page_on_an_empty_database(tmp_path):
         response = empty_client.get("/market")
     assert response.status_code == 200
     assert "Nessun rialzo rilevante" in response.text
+
+
+# -- riassunto giornaliero ---------------------------------------------------
+
+
+def test_daily_summary_follows_new_snapshots(settings):
+    with db.session(settings.database_path) as conn:
+        first = analysis.coverage(conn)
+        add_snapshot(conn, 200, "2026-11-23", 3000.0)
+        second = analysis.coverage(conn)
+
+    assert second.snapshots == first.snapshots + 1
+    assert second.distinct_days == first.distinct_days + 1
+
+
+def test_daily_summary_keeps_first_and_last_of_the_day(tmp_path):
+    config = make_settings(tmp_path)
+    with db.session(config.database_path) as conn:
+        seed_expansions(conn)
+        add_card(conn, 1, "Mattina e sera")
+        add_snapshot(conn, 1, "2026-11-20", 1000.0, minimum=900.0, hour="08")
+        add_snapshot(conn, 1, "2026-11-20", 1500.0, minimum=1400.0, hour="20")
+        add_snapshot(conn, 1, "2026-11-20", 1200.0, minimum=700.0, hour="12")
+        db.refresh_daily(conn)
+        row = conn.execute("SELECT * FROM daily_prices").fetchone()
+
+    assert row["points"] == 3
+    assert row["first_reference_cents"] == 1000.0
+    assert row["last_reference_cents"] == 1500.0
+    assert row["last_min_cents"] == 1400.0
+    assert (row["low_min_cents"], row["high_min_cents"]) == (700.0, 1400.0)
+
+
+def test_daily_summary_has_nothing_to_do_without_new_snapshots(settings):
+    with db.session(settings.database_path) as conn:
+        db.refresh_daily(conn)
+        assert db.refresh_daily(conn) == 0
+
+
+def test_a_locked_database_skips_the_refresh_instead_of_failing(settings):
+    import sqlite3
+
+    blocker = sqlite3.connect(settings.database_path)
+    blocker.execute("BEGIN IMMEDIATE")
+    try:
+        conn = sqlite3.connect(settings.database_path, timeout=0.1)
+        conn.row_factory = sqlite3.Row
+        assert db.refresh_daily(conn) == 0
+        conn.close()
+    finally:
+        blocker.rollback()
+        blocker.close()

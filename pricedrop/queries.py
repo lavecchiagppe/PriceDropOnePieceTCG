@@ -10,6 +10,7 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
+from . import db
 from .db import utcnow
 
 
@@ -50,13 +51,16 @@ class Summary:
 
 
 def summary(conn: sqlite3.Connection) -> Summary:
+    # Dal riassunto giornaliero: contare un milione di snapshot a ogni visita
+    # della Dashboard costava piu' di tutto il resto della pagina.
+    db.refresh_daily(conn)
     snapshots = conn.execute(
         """
-        SELECT COUNT(*) AS snapshots,
+        SELECT SUM(points) AS snapshots,
                COUNT(DISTINCT blueprint_id) AS cards,
-               MIN(taken_at) AS first_at,
-               MAX(taken_at) AS last_at
-          FROM snapshots
+               MIN(first_at) AS first_at,
+               MAX(last_at) AS last_at
+          FROM daily_prices
         """
     ).fetchone()
 
@@ -109,26 +113,35 @@ def expansions(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     """
     return conn.execute(
         """
-        SELECT e.code, e.name, COUNT(DISTINCT s.blueprint_id) AS cards
+        SELECT e.code, e.name, COUNT(*) AS cards
           FROM expansions e
-          LEFT JOIN cards c ON c.expansion_id = e.id
-          LEFT JOIN snapshots s ON s.blueprint_id = c.blueprint_id
+          JOIN cards c ON c.expansion_id = e.id
          WHERE e.code IS NOT NULL AND e.code <> ''
+           AND EXISTS (
+               SELECT 1 FROM snapshots s WHERE s.blueprint_id = c.blueprint_id
+           )
          GROUP BY e.id
-        HAVING cards > 0
          ORDER BY e.code
         """
     ).fetchall()
 
 
 # L'ultimo snapshot di ogni carta, con lo scostamento gia calcolato.
+#
+# Si parte dalle carte e per ognuna si prende la rilevazione piu' recente
+# dall'indice (blueprint_id, taken_at): poche centinaia di letture puntuali.
+# La versione precedente numerava con ROW_NUMBER tutti gli snapshot e teneva
+# il primo di ogni carta: con un milione di righe erano dieci secondi a
+# lettura, e la Dashboard ne fa tre.
 LATEST_SNAPSHOT_SQL = """
-WITH ranked AS (
-    SELECT s.*,
-           ROW_NUMBER() OVER (
-               PARTITION BY s.blueprint_id ORDER BY s.taken_at DESC, s.id DESC
-           ) AS rn
-      FROM snapshots s
+WITH latest AS (
+    SELECT (
+        SELECT s.id FROM snapshots s
+         WHERE s.blueprint_id = c.blueprint_id
+         ORDER BY s.taken_at DESC, s.id DESC
+         LIMIT 1
+    ) AS id
+      FROM cards c
 )
 SELECT r.blueprint_id, r.taken_at, r.currency, r.min_price_cents,
        r.reference_price_cents, r.eligible_count, r.best_seller,
@@ -136,11 +149,12 @@ SELECT r.blueprint_id, r.taken_at, r.currency, r.min_price_cents,
        c.rarity AS rarity, c.collector_number AS collector_number,
        (w.blueprint_id IS NOT NULL) AS watched,
        (1.0 - r.min_price_cents / r.reference_price_cents) AS discount
-  FROM ranked r
-  LEFT JOIN cards c USING (blueprint_id)
+  FROM latest
+  JOIN snapshots r ON r.id = latest.id
+  LEFT JOIN cards c ON c.blueprint_id = r.blueprint_id
   LEFT JOIN expansions e ON e.id = c.expansion_id
   LEFT JOIN watchlist w ON w.blueprint_id = r.blueprint_id
- WHERE r.rn = 1 AND r.reference_price_cents > 0
+ WHERE r.reference_price_cents > 0
 """
 
 
@@ -153,10 +167,12 @@ def rarities(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     """
     return conn.execute(
         """
-        SELECT c.rarity, COUNT(DISTINCT s.blueprint_id) AS cards
+        SELECT c.rarity, COUNT(*) AS cards
           FROM cards c
-          JOIN snapshots s ON s.blueprint_id = c.blueprint_id
          WHERE c.rarity IS NOT NULL AND c.rarity <> ''
+           AND EXISTS (
+               SELECT 1 FROM snapshots s WHERE s.blueprint_id = c.blueprint_id
+           )
          GROUP BY c.rarity
          ORDER BY cards DESC, c.rarity
         """
