@@ -99,6 +99,14 @@
               <button type="submit" class="ghost small" aria-label="Segui {{ row['name'] }}">Segui</button>
             {% endif %}
           </form>
+          <form method="post" action="/collection/add" style="margin-top: 4px">
+            <input type="hidden" name="blueprint_id" value="{{ row['blueprint_id'] }}">
+            <input type="hidden" name="back" value="{{ request.url.path }}{% if request.url.query %}?{{ request.url.query }}{% endif %}">
+            <button type="submit" class="ghost small" aria-label="Aggiungi {{ row['name'] }} alla collezione"
+                    title="Una copia, senza prezzo di acquisto: lo completi dalla pagina Collezione">
+              + Collezione{% if row["owned"] %} ({{ row["owned"] }}){% endif %}
+            </button>
+          </form>
         </td>
       </tr>
       {% endfor %}

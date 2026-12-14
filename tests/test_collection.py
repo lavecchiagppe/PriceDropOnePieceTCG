@@ -308,3 +308,74 @@ def test_page_warns_when_totals_are_partial(client):
 def test_page_explains_the_valuation(client):
     response = client.get("/collection")
     assert "Come viene calcolato il valore" in response.text
+
+
+# -- andamento ---------------------------------------------------------------
+
+
+def test_change_over_uses_the_point_before_the_period():
+    from datetime import date
+
+    series = [("2026-11-01", 100.0), ("2026-11-05", 120.0), ("2026-11-10", 90.0)]
+    week = queries.change_over(series, 7, today=date(2026, 11, 10))
+    assert (week.start, week.end, week.days) == (100.0, 90.0, 9)
+    assert week.ratio == pytest.approx(-0.10)
+
+
+def test_change_over_falls_back_to_the_oldest_point_and_says_so():
+    from datetime import date
+
+    series = [("2026-11-08", 100.0), ("2026-11-10", 110.0)]
+    month = queries.change_over(series, 30, today=date(2026, 11, 10))
+    assert month.days == 2
+    assert month.ratio == pytest.approx(0.10)
+
+
+def test_change_over_needs_two_days():
+    assert queries.change_over([("2026-11-10", 1.0)], 7) is None
+    assert queries.change_over([], 7) is None
+
+
+def test_collection_trends_cover_only_owned_cards(settings):
+    with db.session(settings.database_path) as conn:
+        db.add_holding(conn, 406121, quantity=1)
+        trends = queries.collection_trends(conn, days=60)
+    assert list(trends) == [406121]
+    assert [value for _, value in trends[406121]] == [124000.0, 126000.0, 125000.0]
+
+
+def test_page_shows_card_trends(client):
+    client.post("/collection/add", data={"blueprint_id": 406121, "quantity": 1})
+    response = client.get("/collection")
+    assert response.status_code == 200
+    assert "7 gg" in response.text
+    assert 'class="sparkline"' in response.text
+
+
+def test_owned_cards_are_published_for_the_cloud(settings):
+    from pricedrop import followed
+
+    with db.session(settings.database_path) as conn:
+        db.add_holding(conn, 393047, quantity=2)
+        payload = followed.build_payload(conn)
+        cards = followed.followed_cards(conn, None)
+    assert payload["carte"] == [
+        {
+            "blueprint_id": 393047,
+            "expansion_id": 4769,
+            "nome": "Mr.3(Galdino)",
+            "set": "op17",
+            "posseduta": True,
+        }
+    ]
+    assert cards == {393047: 4769}
+
+
+def test_search_offers_adding_to_the_collection(client, settings):
+    response = client.get("/search?q=Galdino")
+    assert "+ Collezione" in response.text
+    client.post(
+        "/collection/add",
+        data={"blueprint_id": 393047, "back": "/search?q=Galdino"},
+    )
+    assert "+ Collezione (1)" in client.get("/search?q=Galdino").text

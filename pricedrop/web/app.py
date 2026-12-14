@@ -436,12 +436,30 @@ def create_app(
     ) -> HTMLResponse:
         totals = queries.portfolio(conn)
         series = queries.portfolio_history(conn, days=days)
+        recent = (
+            series if days >= 30 else queries.portfolio_history(conn, days=30)
+        )
+
+        # Salita e discesa di ogni carta, sul prezzo di riferimento: lo
+        # stesso che da' il valore, cosi' le frecce tornano col totale.
+        trends = queries.collection_trends(conn, days=30)
+        card_trends = {
+            blueprint_id: {
+                "week": queries.change_over(points, 7),
+                "month": queries.change_over(points, 30),
+                "spark": sparkline_svg([value for _, value in points]),
+            }
+            for blueprint_id, points in trends.items()
+        }
 
         return page(
             request,
             "collection.html",
             holdings=queries.holdings(conn),
             totals=totals,
+            value_week=queries.change_over(recent, 7),
+            value_month=queries.change_over(recent, 30),
+            card_trends=card_trends,
             days=days,
             chart=portfolio_chart_svg(
                 series,
@@ -470,6 +488,10 @@ def create_app(
             acquired_at=acquired_at.strip() or None,
             note=note.strip() or None,
         )
+        # La carta posseduta entra in seguite.json: la raccolta nel cloud
+        # ne segue il prezzo anche se il suo set non e' monitorato.
+        conn.commit()
+        publisher.publish_in_background()
         return RedirectResponse(_safe_redirect(back), status_code=303)
 
     @app.post("/collection/{holding_id}/update")
@@ -492,6 +514,8 @@ def create_app(
         holding_id: int, conn: sqlite3.Connection = Depends(get_conn)
     ) -> RedirectResponse:
         db.delete_holding(conn, holding_id)
+        conn.commit()
+        publisher.publish_in_background()
         return RedirectResponse("/collection", status_code=303)
 
     @app.post("/watchlist/{blueprint_id}")

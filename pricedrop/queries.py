@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
+from typing import Sequence
 
 from . import db
 from .db import utcnow
@@ -365,6 +366,8 @@ def search_cards(
             SELECT c.blueprint_id, c.name, c.image_url, c.rarity,
                    c.collector_number, e.code AS expansion_code,
                    (w.blueprint_id IS NOT NULL) AS watched,
+                   (SELECT SUM(h.quantity) FROM collection h
+                     WHERE h.blueprint_id = c.blueprint_id) AS owned,
                    (SELECT s.min_price_cents FROM snapshots s
                      WHERE s.blueprint_id = c.blueprint_id
                      ORDER BY s.taken_at DESC, s.id DESC LIMIT 1) AS min_price_cents
@@ -710,3 +713,77 @@ def runs(conn: sqlite3.Connection, *, limit: int = 12) -> list[sqlite3.Row]:
         """,
         (limit,),
     ).fetchall()
+
+
+@dataclass(frozen=True, slots=True)
+class Change:
+    """Variazione di un prezzo o di un valore in un periodo."""
+
+    start: float
+    end: float
+    days: int
+
+    @property
+    def delta(self) -> float:
+        return self.end - self.start
+
+    @property
+    def ratio(self) -> float | None:
+        if self.start <= 0:
+            return None
+        return self.delta / self.start
+
+
+def change_over(
+    series: Sequence[tuple[str, float]], days: int, *, today: date | None = None
+) -> Change | None:
+    """Variazione fra l'ultimo punto e quello di `days` giorni prima.
+
+    `series` e' una lista (giorno ISO, valore) in ordine di tempo. Il punto di
+    partenza e' l'ultimo rilevato entro quel giorno; se lo storico e' piu'
+    corto del periodo si parte dal primo punto, e `days` dice quanti giorni
+    copre davvero la variazione, per non spacciarla per piu' lunga.
+    """
+    if len(series) < 2:
+        return None
+    today = today or datetime.now(timezone.utc).date()
+    cutoff = (today - timedelta(days=days)).isoformat()
+
+    start_day, start_value = series[0]
+    for day, value in series:
+        if day <= cutoff:
+            start_day, start_value = day, value
+        else:
+            break
+    end_day, end_value = series[-1]
+    if start_day == end_day:
+        return None
+    span = (date.fromisoformat(end_day) - date.fromisoformat(start_day)).days
+    return Change(start=float(start_value), end=float(end_value), days=max(span, 1))
+
+
+def collection_trends(
+    conn: sqlite3.Connection, *, days: int = 30
+) -> dict[int, list[tuple[str, float]]]:
+    """Prezzo di riferimento giorno per giorno delle carte possedute.
+
+    Dal riassunto giornaliero, non dagli snapshot: con una rilevazione ogni
+    cinque minuti, trenta giorni di una carta sono migliaia di righe.
+    """
+    db.refresh_daily(conn)
+    since = (datetime.now(timezone.utc).date() - timedelta(days=days)).isoformat()
+    result: dict[int, list[tuple[str, float]]] = {}
+    for row in conn.execute(
+        """
+        SELECT d.blueprint_id, d.day, d.last_reference_cents
+          FROM daily_prices d
+         WHERE d.day >= ?
+           AND d.blueprint_id IN (SELECT blueprint_id FROM collection)
+         ORDER BY d.blueprint_id, d.day
+        """,
+        (since,),
+    ):
+        result.setdefault(int(row["blueprint_id"]), []).append(
+            (row["day"], float(row["last_reference_cents"]))
+        )
+    return result

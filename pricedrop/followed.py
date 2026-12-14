@@ -40,6 +40,15 @@ logger = logging.getLogger(__name__)
 FOLLOWED_FILENAME = "seguite.json"
 
 
+# Le carte seguite del database locale: la watchlist e la collezione. Una
+# carta posseduta va raccolta anche se non la si segue esplicitamente,
+# altrimenti il suo valore resterebbe fermo all'ultima rilevazione, o non
+# arriverebbe mai se il suo set non e' monitorato.
+LOCAL_FOLLOWED_SQL = (
+    "SELECT blueprint_id FROM watchlist UNION SELECT blueprint_id FROM collection"
+)
+
+
 # -- lettura -----------------------------------------------------------------
 
 
@@ -133,10 +142,10 @@ def followed_cards(
     """
     result = load_followed_file(path)
     for row in conn.execute(
-        """
-        SELECT w.blueprint_id, c.expansion_id
-          FROM watchlist w
-          LEFT JOIN cards c ON c.blueprint_id = w.blueprint_id
+        f"""
+        SELECT ids.blueprint_id, c.expansion_id
+          FROM ({LOCAL_FOLLOWED_SQL}) ids
+          LEFT JOIN cards c ON c.blueprint_id = ids.blueprint_id
         """
     ):
         blueprint_id = int(row["blueprint_id"])
@@ -156,17 +165,22 @@ def build_payload(conn: sqlite3.Connection) -> dict:
     il file su GitHub capisca cosa sta guardando.
     """
     rows = conn.execute(
-        """
-        SELECT w.blueprint_id, w.target_price_cents, c.expansion_id, c.name, e.code
-          FROM watchlist w
-          LEFT JOIN cards c ON c.blueprint_id = w.blueprint_id
+        f"""
+        SELECT ids.blueprint_id, w.target_price_cents, c.expansion_id,
+               c.name, e.code,
+               EXISTS (
+                   SELECT 1 FROM collection h WHERE h.blueprint_id = ids.blueprint_id
+               ) AS owned
+          FROM ({LOCAL_FOLLOWED_SQL}) ids
+          LEFT JOIN watchlist w ON w.blueprint_id = ids.blueprint_id
+          LEFT JOIN cards c ON c.blueprint_id = ids.blueprint_id
           LEFT JOIN expansions e ON e.id = c.expansion_id
-         ORDER BY w.blueprint_id
+         ORDER BY ids.blueprint_id
         """
     ).fetchall()
     return {
         "_nota": (
-            "Scritto dalla dashboard a ogni Segui/Togli e a ogni soglia: "
+            "Scritto dalla dashboard a ogni Segui/Togli, soglia e acquisto: "
             "non modificarlo a mano. La raccolta nel cloud segue queste carte, "
             "anche fuori dalle espansioni di config.toml, e manda un avviso "
             "quando il prezzo minimo scende sotto soglia_cents."
@@ -186,6 +200,8 @@ def _entry(row: sqlite3.Row) -> dict:
     # identico a prima, e un "Segui" non riscrive righe che non cambiano.
     if row["target_price_cents"]:
         entry["soglia_cents"] = int(row["target_price_cents"])
+    if row["owned"]:
+        entry["posseduta"] = True
     return entry
 
 

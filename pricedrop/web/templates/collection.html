@@ -2,9 +2,27 @@
 {% import "_macros.html" as ui %}
 {% block title %}Collezione - PriceDrop One Piece{% endblock %}
 
+{# Variazione con freccia: verde se sale, rossa se scende. Se lo storico e'
+   piu' corto del periodo, il suggerimento dice quanti giorni copre. #}
+{% macro change(c, period) %}
+  {% if c is none or c.ratio is none %}
+    <span class="sec">-</span>
+  {% else %}
+    <span class="tag {% if c.delta < 0 %}warn{% endif %}"
+          title="{% if c.delta >= 0 %}+{% endif %}{{ c.delta | euro }} EUR in {{ c.days }} giorni{% if c.days < period %} (storico piu' corto di {{ period }}){% endif %}">
+      {{ ui.icon(("up" if c.delta >= 0 else "down"), 11) }}
+      {% if c.ratio >= 0 %}+{% endif %}{{ "%.1f" | format(c.ratio * 100) }}%
+    </span>
+  {% endif %}
+{% endmacro %}
+
 {% block content %}
 <h1>Collezione</h1>
-<p class="lede">Le carte che possiedi, valutate al prezzo di riferimento.</p>
+<p class="lede">
+  Le carte che possiedi, valutate al prezzo di riferimento. Ogni carta
+  aggiunta qui viene raccolta anche dal cloud, pure se il suo set non e'
+  monitorato: puoi aggiungerle dalla pagina <a href="/search">Cerca</a>.
+</p>
 
 {# Il guadagno e l'indicatore in evidenza: valore e costo servono a
    spiegarlo, non a essere letti per primi. #}
@@ -26,6 +44,13 @@
     <div class="label">{{ ui.icon("wallet", 13) }} Valore attuale</div>
     <div class="value">{{ totals.value_total | euro }}</div>
     <div class="note">{{ totals.valued_copies }} copie valutate</div>
+  </div>
+  <div class="stat">
+    <div class="label">{{ ui.icon("chart", 13) }} Andamento</div>
+    <div class="value" style="font-size: 20px">
+      7 gg {{ change(value_week, 7) }}
+    </div>
+    <div class="note">30 gg {{ change(value_month, 30) }}</div>
   </div>
   <div class="stat">
     <div class="label">{{ ui.icon("tag", 13) }} Costo</div>
@@ -88,6 +113,9 @@
         <th class="num">Pagata</th>
         <th class="num">Valore</th>
         <th class="num">Guadagno</th>
+        <th class="num">7 gg</th>
+        <th class="num">30 gg</th>
+        <th>Andamento</th>
         <th>Acquisto</th>
         <th></th>
       </tr>
@@ -124,6 +152,10 @@
             <span class="sec">-</span>
           {% endif %}
         </td>
+        {% set trend = card_trends.get(item.blueprint_id, {}) %}
+        <td class="num">{{ change(trend.get("week"), 7) }}</td>
+        <td class="num">{{ change(trend.get("month"), 30) }}</td>
+        <td>{{ (trend.get("spark") or "") | safe }}</td>
         <td class="sec" style="font-size: 13px">
           {{ item.acquired_at or "-" }}
           {% if item.condition %}<div>{{ item.condition }}</div>{% endif %}
@@ -147,8 +179,9 @@
   </div>
   {% else %}
     {% call ui.empty_state("Nessun acquisto registrato", "wallet") %}
-      Cerca una carta dalla pagina <a href="/search">Cerca</a>, aprila e usa il
-      modulo in fondo.
+      Cerca una carta dalla pagina <a href="/search">Cerca</a> e usa il pulsante
+      "+ Collezione", oppure aprila e usa il modulo in fondo per indicare
+      prezzo, condizione e data.
     {% endcall %}
   {% endif %}
 </div>
