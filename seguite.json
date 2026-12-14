@@ -1,5 +1,5 @@
 {
-  "_nota": "Scritto dalla dashboard a ogni Segui/Togli: non modificarlo a mano. La raccolta nel cloud segue queste carte, anche fuori dalle espansioni di config.toml.",
+  "_nota": "Scritto dalla dashboard a ogni Segui/Togli e a ogni soglia: non modificarlo a mano. La raccolta nel cloud segue queste carte, anche fuori dalle espansioni di config.toml, e manda un avviso quando il prezzo minimo scende sotto soglia_cents.",
   "carte": [
     {
       "blueprint_id": 343895,
@@ -53,7 +53,8 @@
       "blueprint_id": 408523,
       "expansion_id": 4817,
       "nome": "Franky",
-      "set": "op18"
+      "set": "op18",
+      "soglia_cents": 2000
     },
     {
       "blueprint_id": 423173,
