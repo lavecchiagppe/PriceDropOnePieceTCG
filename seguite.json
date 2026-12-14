@@ -2,6 +2,12 @@
   "_nota": "Scritto dalla dashboard a ogni Segui/Togli: non modificarlo a mano. La raccolta nel cloud segue queste carte, anche fuori dalle espansioni di config.toml.",
   "carte": [
     {
+      "blueprint_id": 354294,
+      "expansion_id": 4241,
+      "nome": "Gol.D.Roger",
+      "set": "op13"
+    },
+    {
       "blueprint_id": 376032,
       "expansion_id": 4454,
       "nome": "Monkey.D.Luffy",
