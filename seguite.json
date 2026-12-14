@@ -24,7 +24,8 @@
       "blueprint_id": 376032,
       "expansion_id": 4454,
       "nome": "Monkey.D.Luffy",
-      "set": "op15"
+      "set": "op15",
+      "soglia_cents": 700
     },
     {
       "blueprint_id": 376033,
