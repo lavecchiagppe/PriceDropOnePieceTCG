@@ -1,12 +1,15 @@
 """Regole di segnalazione.
 
-Due regole, con nature diverse:
+Tre regole, con nature diverse:
 
   - **outlier**: confronta le inserzioni di una carta fra loro, nello stesso
     istante. Funziona dal primo ciclo di raccolta, perche non ha bisogno di
     storico.
   - **trend**: confronta il prezzo di oggi con il passato recente della stessa
     carta. Entra in funzione solo quando lo storico ha abbastanza punti.
+  - **soglia**: confronta il prezzo minimo con un prezzo scelto a mano per una
+    carta seguita. Non dipende dal mercato: scatta quando il minimo scende
+    sotto la cifra decisa, qualunque sia il riferimento.
 
 Entrambe emettono `Alert` con una impronta (`fingerprint`) che identifica la
 segnalazione: e cio che impedisce di notificare due volte la stessa offerta.
@@ -24,6 +27,7 @@ CARD_URL = "https://www.cardtrader.com/cards/{blueprint_id}"
 
 RULE_OUTLIER = "outlier"
 RULE_TREND = "trend"
+RULE_TARGET = "soglia"
 
 
 @dataclass(frozen=True, slots=True)
@@ -147,12 +151,43 @@ def trend_alert(
     )
 
 
+def target_alert(quote: Quote, target_cents: int, *, day: str) -> Alert | None:
+    """Segnala quando il prezzo minimo arriva sotto la soglia scelta.
+
+    "Sotto" include l'uguale: chi scrive 250 euro vuole saperlo anche quando
+    qualcuno la mette a 250 tondi.
+
+    L'impronta e' per carta, soglia e giorno: finche' il prezzo resta sotto
+    arriva al piu' una email al giorno, e cambiare la soglia vale come notizia
+    nuova. Il riferimento dell'alert e' la soglia stessa, cosi' risparmio e
+    percentuale dicono di quanto si e' scesi sotto la cifra decisa.
+    """
+    if target_cents <= 0:
+        return None
+    if quote.min_price_cents > target_cents:
+        return None
+
+    return Alert(
+        fingerprint=f"{RULE_TARGET}:{quote.blueprint_id}:{int(target_cents)}:{day}",
+        blueprint_id=quote.blueprint_id,
+        rule=RULE_TARGET,
+        card_name=quote.name,
+        currency=quote.currency,
+        price_cents=quote.min_price_cents,
+        reference_price_cents=float(target_cents),
+        eligible_count=quote.eligible_count,
+        listing_id=quote.best.listing_id,
+        seller=quote.best.seller,
+    )
+
+
 def evaluate(
     quotes: Iterable[Quote],
     *,
     outlier: OutlierSettings,
     trend: TrendSettings,
     baselines: Mapping[int, tuple[float, int]] | None = None,
+    targets: Mapping[int, int] | None = None,
     day: str,
 ) -> list[Alert]:
     """Applica entrambe le regole a un insieme di quotazioni.
@@ -160,8 +195,12 @@ def evaluate(
     `baselines` associa a ogni blueprint la coppia (mediana storica, numero di
     punti). Se manca, la regola di trend viene semplicemente saltata: e il caso
     normale nelle prime settimane, quando lo storico non esiste ancora.
+
+    `targets` associa a un blueprint la soglia di prezzo, in centesimi, scelta
+    dall'utente per una carta seguita.
     """
     baselines = baselines or {}
+    targets = targets or {}
     alerts: list[Alert] = []
 
     for quote in quotes:
@@ -173,6 +212,12 @@ def evaluate(
         if baseline is not None:
             baseline_cents, points = baseline
             found = trend_alert(quote, baseline_cents, points, trend, day=day)
+            if found is not None:
+                alerts.append(found)
+
+        target = targets.get(quote.blueprint_id)
+        if target is not None:
+            found = target_alert(quote, target, day=day)
             if found is not None:
                 alerts.append(found)
 

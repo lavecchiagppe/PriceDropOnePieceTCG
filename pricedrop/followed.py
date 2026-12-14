@@ -72,6 +72,51 @@ def parse_followed(text: str) -> dict[int, int | None]:
     return result
 
 
+def parse_targets(text: str) -> dict[int, int]:
+    """Da contenuto del file a {blueprint_id: soglia in centesimi}.
+
+    Solo le carte con una soglia positiva: le altre si seguono e basta.
+    """
+    try:
+        data = json.loads(text or "{}")
+    except json.JSONDecodeError:
+        return {}
+
+    entries = data.get("carte") if isinstance(data, dict) else None
+    result: dict[int, int] = {}
+    for entry in entries or []:
+        if not isinstance(entry, dict):
+            continue
+        try:
+            blueprint_id = int(entry["blueprint_id"])
+            target = int(entry["soglia_cents"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if target > 0:
+            result[blueprint_id] = target
+    return result
+
+
+def followed_targets(conn: sqlite3.Connection, path: Path | None) -> dict[int, int]:
+    """Le soglie di prezzo delle carte seguite, dal file e dal database.
+
+    Come per le carte, nel cloud conta il file e in locale il database: una
+    carta nella watchlist locale decide da se', anche quando la soglia le e'
+    stata tolta e il file non e' ancora stato riscritto.
+    """
+    result: dict[int, int] = {}
+    if path is not None and path.exists():
+        result = parse_targets(path.read_text(encoding="utf-8"))
+    for row in conn.execute("SELECT blueprint_id, target_price_cents FROM watchlist"):
+        blueprint_id = int(row["blueprint_id"])
+        target = row["target_price_cents"]
+        if target is not None and int(target) > 0:
+            result[blueprint_id] = int(target)
+        else:
+            result.pop(blueprint_id, None)
+    return result
+
+
 def load_followed_file(path: Path | None) -> dict[int, int | None]:
     if path is None or not path.exists():
         return {}
@@ -112,7 +157,7 @@ def build_payload(conn: sqlite3.Connection) -> dict:
     """
     rows = conn.execute(
         """
-        SELECT w.blueprint_id, c.expansion_id, c.name, e.code
+        SELECT w.blueprint_id, w.target_price_cents, c.expansion_id, c.name, e.code
           FROM watchlist w
           LEFT JOIN cards c ON c.blueprint_id = w.blueprint_id
           LEFT JOIN expansions e ON e.id = c.expansion_id
@@ -121,20 +166,27 @@ def build_payload(conn: sqlite3.Connection) -> dict:
     ).fetchall()
     return {
         "_nota": (
-            "Scritto dalla dashboard a ogni Segui/Togli: non modificarlo a "
-            "mano. La raccolta nel cloud segue queste carte, anche fuori "
-            "dalle espansioni di config.toml."
+            "Scritto dalla dashboard a ogni Segui/Togli e a ogni soglia: "
+            "non modificarlo a mano. La raccolta nel cloud segue queste carte, "
+            "anche fuori dalle espansioni di config.toml, e manda un avviso "
+            "quando il prezzo minimo scende sotto soglia_cents."
         ),
-        "carte": [
-            {
-                "blueprint_id": int(row["blueprint_id"]),
-                "expansion_id": row["expansion_id"],
-                "nome": row["name"],
-                "set": row["code"],
-            }
-            for row in rows
-        ],
+        "carte": [_entry(row) for row in rows],
     }
+
+
+def _entry(row: sqlite3.Row) -> dict:
+    entry = {
+        "blueprint_id": int(row["blueprint_id"]),
+        "expansion_id": row["expansion_id"],
+        "nome": row["name"],
+        "set": row["code"],
+    }
+    # La chiave c'e' solo con una soglia: il file delle carte senza resta
+    # identico a prima, e un "Segui" non riscrive righe che non cambiano.
+    if row["target_price_cents"]:
+        entry["soglia_cents"] = int(row["target_price_cents"])
+    return entry
 
 
 def serialize(payload: dict) -> str:

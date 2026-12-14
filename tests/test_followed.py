@@ -154,3 +154,35 @@ def test_publish_failure_is_kept_in_the_state(tmp_path, monkeypatch):
 def test_disabled_publisher_does_nothing(tmp_path):
     publisher = followed.FollowedPublisher(make_settings(tmp_path), enabled=False)
     assert publisher.publish_in_background() is False
+
+
+def test_payload_carries_the_threshold_only_when_set(tmp_path):
+    settings = make_settings(tmp_path)
+    seed_watchlist(settings)
+    with db.session(settings.database_path) as conn:
+        assert "soglia_cents" not in followed.build_payload(conn)["carte"][0]
+        conn.execute("UPDATE watchlist SET target_price_cents = 25000")
+        text = followed.serialize(followed.build_payload(conn))
+    assert followed.parse_targets(text) == {700001: 25000}
+
+
+def test_targets_merge_file_and_database(tmp_path):
+    settings = make_settings(tmp_path)
+    seed_watchlist(settings)
+    path = tmp_path / "seguite.json"
+    path.write_text(
+        json.dumps(
+            {
+                "carte": [
+                    {"blueprint_id": 1, "soglia_cents": 500},
+                    {"blueprint_id": 700001, "soglia_cents": 900},
+                    {"blueprint_id": 2, "soglia_cents": "boh"},
+                ]
+            }
+        )
+    )
+    with db.session(settings.database_path) as conn:
+        # In locale la watchlist decide: la carta e' seguita senza soglia.
+        assert followed.followed_targets(conn, path) == {1: 500}
+        conn.execute("UPDATE watchlist SET target_price_cents = 25000")
+        assert followed.followed_targets(conn, path) == {1: 500, 700001: 25000}

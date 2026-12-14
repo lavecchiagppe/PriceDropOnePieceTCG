@@ -476,6 +476,23 @@ def create_app(
         publisher.publish_in_background()
         return RedirectResponse(_safe_redirect(back), status_code=303)
 
+    @app.post("/watchlist/{blueprint_id}/soglia")
+    def set_target(
+        blueprint_id: int,
+        soglia: str = Form(default=""),
+        back: str = Form(default="/watchlist"),
+        conn: sqlite3.Connection = Depends(get_conn),
+    ) -> RedirectResponse:
+        # Vuoto toglie la soglia; un testo che non e' un prezzo non tocca
+        # nulla, invece di cancellare la soglia per un errore di battitura.
+        target = parse_money(soglia)
+        if target is None and soglia.strip():
+            return RedirectResponse(_safe_redirect(back), status_code=303)
+        if queries.set_target(conn, blueprint_id, target):
+            conn.commit()
+            publisher.publish_in_background()
+        return RedirectResponse(_safe_redirect(back), status_code=303)
+
     @app.post("/watchlist-publish")
     def publish_watchlist() -> RedirectResponse:
         # Bloccante, come "Aggiorna dal cloud": chi preme vuole vedere

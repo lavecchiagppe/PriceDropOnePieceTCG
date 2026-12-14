@@ -293,3 +293,58 @@ def test_trend_message_names_its_own_reference():
     trend = trend_alert(make_quote(1700, 1700), 2500.0, 10, TREND, day=TODAY)
     assert trend is not None
     assert "media ultimi giorni" in format_body(trend)
+
+
+# -- regola soglia -----------------------------------------------------------
+
+
+def test_target_fires_when_price_goes_below():
+    from pricedrop.rules import RULE_TARGET, target_alert
+
+    alert = target_alert(make_quote(24000, 30000), 25000, day=TODAY)
+    assert alert is not None
+    assert alert.rule == RULE_TARGET
+    assert alert.reference_price_cents == 25000
+    assert alert.saving_cents == 1000
+
+
+def test_target_fires_on_an_exact_match():
+    from pricedrop.rules import target_alert
+
+    assert target_alert(make_quote(25000, 30000), 25000, day=TODAY) is not None
+
+
+def test_target_stays_silent_above_the_threshold():
+    from pricedrop.rules import target_alert
+
+    assert target_alert(make_quote(25001, 30000), 25000, day=TODAY) is None
+
+
+def test_target_fingerprint_is_once_per_card_per_day_and_threshold():
+    from pricedrop.rules import target_alert
+
+    first = target_alert(make_quote(24000, 30000, listing_id=1), 25000, day=TODAY)
+    cheaper = target_alert(make_quote(23000, 30000, listing_id=2), 25000, day=TODAY)
+    tomorrow = target_alert(make_quote(24000, 30000), 25000, day="2026-11-23")
+    lowered = target_alert(make_quote(24000, 30000), 24500, day=TODAY)
+    assert first.fingerprint == cheaper.fingerprint
+    assert first.fingerprint != tomorrow.fingerprint
+    assert first.fingerprint != lowered.fingerprint
+
+
+def test_evaluate_applies_targets_even_on_a_calm_market():
+    quote = make_quote(24000, 24500)
+    alerts = evaluate(
+        [quote], outlier=OUTLIER, trend=TREND, targets={1000: 25000}, day=TODAY
+    )
+    assert [alert.rule for alert in alerts] == ["soglia"]
+
+
+def test_target_message_names_the_threshold():
+    from pricedrop.rules import target_alert
+
+    alert = target_alert(make_quote(24000, 30000), 25000, day=TODAY)
+    assert "soglia" in format_title(alert).lower()
+    body = format_body(alert)
+    assert "tua soglia 250.00 EUR" in body
+    assert "240.00 EUR" in body

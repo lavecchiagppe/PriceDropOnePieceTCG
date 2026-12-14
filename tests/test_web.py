@@ -716,3 +716,33 @@ def test_filter_chips_include_a_followed_set_that_is_not_monitored(settings):
         )
         codes = [row["code"] for row in queries.expansions(conn)]
     assert "op02" in codes
+
+
+def test_threshold_is_saved_and_removed_from_the_watchlist_page(client, settings):
+    client.post("/watchlist/406121", data={"back": "/watchlist"})
+    response = client.post(
+        "/watchlist/406121/soglia", data={"soglia": "850,50", "back": "/watchlist"}
+    )
+    assert response.status_code == 200
+    with db.session(settings.database_path) as conn:
+        row = conn.execute(
+            "SELECT target_price_cents FROM watchlist WHERE blueprint_id = 406121"
+        ).fetchone()
+    assert row["target_price_cents"] == 85050
+    assert "850.50" in client.get("/watchlist").text
+
+    # Un testo che non e' un prezzo non cancella la soglia.
+    client.post("/watchlist/406121/soglia", data={"soglia": "boh"})
+    with db.session(settings.database_path) as conn:
+        row = conn.execute(
+            "SELECT target_price_cents FROM watchlist WHERE blueprint_id = 406121"
+        ).fetchone()
+    assert row["target_price_cents"] == 85050
+
+    # Il campo vuoto la toglie.
+    client.post("/watchlist/406121/soglia", data={"soglia": ""})
+    with db.session(settings.database_path) as conn:
+        row = conn.execute(
+            "SELECT target_price_cents FROM watchlist WHERE blueprint_id = 406121"
+        ).fetchone()
+    assert row["target_price_cents"] is None

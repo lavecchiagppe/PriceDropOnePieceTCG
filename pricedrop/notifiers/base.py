@@ -6,7 +6,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import Protocol, Sequence, runtime_checkable
 
-from ..rules import RULE_TREND, Alert
+from ..rules import RULE_TARGET, RULE_TREND, Alert
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +32,8 @@ def _money(cents: float, currency: str) -> str:
 
 
 def format_title(alert: Alert) -> str:
+    if alert.rule == RULE_TARGET:
+        return f"Sotto la tua soglia: {alert.card_name}"
     kind = "Calo" if alert.rule == RULE_TREND else "Occasione"
     return f"{kind}: {alert.card_name}"
 
@@ -43,16 +45,24 @@ def format_body(alert: Alert) -> str:
     cose diverse: le altre inserzioni di adesso, oppure il passato recente
     della stessa carta.
     """
-    reference_label = (
-        "media ultimi giorni" if alert.rule == RULE_TREND else "riferimento mercato"
-    )
-
-    lines = [
-        f"{_money(alert.price_cents, alert.currency)} "
-        f"({reference_label} {_money(alert.reference_price_cents, alert.currency)})",
-        f"Sotto del {alert.discount_ratio * 100:.0f}%, "
-        f"risparmio {_money(alert.saving_cents, alert.currency)}",
-    ]
+    if alert.rule == RULE_TARGET:
+        lines = [
+            f"{_money(alert.price_cents, alert.currency)} "
+            f"(tua soglia {_money(alert.reference_price_cents, alert.currency)})",
+            f"Sotto la soglia di {_money(alert.saving_cents, alert.currency)}",
+        ]
+    else:
+        reference_label = (
+            "media ultimi giorni"
+            if alert.rule == RULE_TREND
+            else "riferimento mercato"
+        )
+        lines = [
+            f"{_money(alert.price_cents, alert.currency)} "
+            f"({reference_label} {_money(alert.reference_price_cents, alert.currency)})",
+            f"Sotto del {alert.discount_ratio * 100:.0f}%, "
+            f"risparmio {_money(alert.saving_cents, alert.currency)}",
+        ]
 
     details = []
     if alert.eligible_count:

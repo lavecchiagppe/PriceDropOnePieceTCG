@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 from . import db, rules
-from .followed import followed_cards
+from .followed import followed_cards, followed_targets
 from .config import Settings
 from .listings import Quote, build_quote
 from .notifiers.base import Notifier, notify_all
@@ -417,6 +417,7 @@ def collect(
                 outlier=settings.outlier,
                 trend=settings.trend,
                 baselines=baselines,
+                targets=followed_targets(conn, settings.followed_path),
                 day=today.isoformat(),
             )
             fresh = db.record_alerts(conn, candidates)

@@ -148,6 +148,7 @@ SELECT r.blueprint_id, r.taken_at, r.currency, r.min_price_cents,
        c.name AS card_name, c.image_url AS image_url, e.code AS expansion_code,
        c.rarity AS rarity, c.collector_number AS collector_number,
        (w.blueprint_id IS NOT NULL) AS watched,
+       w.target_price_cents AS target_price_cents,
        (1.0 - r.min_price_cents / r.reference_price_cents) AS discount
   FROM latest
   JOIN snapshots r ON r.id = latest.id
@@ -401,6 +402,22 @@ def toggle_watchlist(conn: sqlite3.Connection, blueprint_id: int) -> bool:
         (blueprint_id, utcnow()),
     )
     return True
+
+
+def set_target(
+    conn: sqlite3.Connection, blueprint_id: int, target_cents: int | None
+) -> bool:
+    """Imposta o toglie la soglia di prezzo di una carta seguita.
+
+    Vale solo per le carte gia' nella watchlist: restituisce False altrimenti.
+    """
+    if target_cents is not None and target_cents <= 0:
+        target_cents = None
+    cursor = conn.execute(
+        "UPDATE watchlist SET target_price_cents = ? WHERE blueprint_id = ?",
+        (target_cents, blueprint_id),
+    )
+    return cursor.rowcount > 0
 
 
 @dataclass(frozen=True, slots=True)

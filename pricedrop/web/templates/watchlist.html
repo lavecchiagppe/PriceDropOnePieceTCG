@@ -2,10 +2,28 @@
 {% import "_macros.html" as ui %}
 {% block title %}Watchlist - PriceDrop One Piece{% endblock %}
 
+{% macro target_form(row) %}
+  {% set target = row["target_price_cents"] %}
+  <form method="post" action="/watchlist/{{ row['blueprint_id'] }}/soglia"
+        style="display: flex; gap: 4px; align-items: center; white-space: nowrap">
+    <input type="hidden" name="back" value="{{ request.url.path }}{% if request.url.query %}?{{ request.url.query }}{% endif %}">
+    <input type="text" name="soglia" inputmode="decimal" placeholder="EUR"
+           aria-label="Soglia di prezzo per {{ row['card_name'] or row['blueprint_id'] }}"
+           value="{% if target %}{{ target | euro }}{% endif %}"
+           style="width: 6.5em; text-align: right">
+    <button type="submit" class="ghost small">Salva</button>
+    {% if target and row["min_price_cents"] is not none and row["min_price_cents"] <= target %}
+      <span class="tag warn" title="Il minimo e' gia' sotto la soglia">sotto</span>
+    {% endif %}
+  </form>
+{% endmacro %}
+
 {% block content %}
 <h1>Watchlist</h1>
 <p class="lede">
-  Le carte che segui, ordinate per scostamento dal riferimento. Puoi seguire
+  Le carte che segui, ordinate per scostamento dal riferimento. Con una
+  <strong>soglia</strong> ricevi un'email quando il prezzo minimo scende
+  sotto la cifra che scegli (al massimo una al giorno per carta). Puoi seguire
   anche carte di espansioni non monitorate: scegli il set dalla pagina
   <a href="/search">Cerca</a>.
   {% if selected or selected_rarity %}
@@ -57,6 +75,7 @@
         <th class="num">Riferimento</th>
         <th class="num">Scostamento</th>
         <th>30 giorni</th>
+        <th>Avvisami sotto</th>
         <th></th>
       </tr>
     </thead>
@@ -76,6 +95,7 @@
           {% endif %}
         </td>
         <td>{{ sparklines.get(row["blueprint_id"], "") | safe }}</td>
+        <td>{{ target_form(row) }}</td>
         <td style="text-align: right">
           <form method="post" action="/watchlist/{{ row['blueprint_id'] }}">
             <input type="hidden" name="back" value="{{ request.url.path }}{% if request.url.query %}?{{ request.url.query }}{% endif %}">
