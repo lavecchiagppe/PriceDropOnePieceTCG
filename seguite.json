@@ -59,7 +59,8 @@
       "blueprint_id": 423170,
       "expansion_id": 4817,
       "nome": "Franky",
-      "set": "op18"
+      "set": "op18",
+      "soglia_cents": 700
     },
     {
       "blueprint_id": 423173,
