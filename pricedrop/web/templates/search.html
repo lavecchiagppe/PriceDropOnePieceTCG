@@ -28,6 +28,28 @@
     {% endfor %}
   </select>
   <button type="submit">{{ ui.icon("search", 15) }} Cerca</button>
+  <div class="row" style="width: 100%; gap: 10px; flex-wrap: wrap; align-items: center">
+    <select name="rarity" aria-label="Rarita">
+      <option value="">Tutte le rarita</option>
+      {% for name in rarities %}
+        <option value="{{ name }}" {% if name == selected_rarity %}selected{% endif %}>{{ name }}</option>
+      {% endfor %}
+    </select>
+    <input type="text" name="prezzo_min" value="{{ prezzo_min }}" inputmode="decimal"
+           placeholder="Prezzo da EUR" aria-label="Prezzo minimo in euro" style="width: 9em">
+    <input type="text" name="prezzo_max" value="{{ prezzo_max }}" inputmode="decimal"
+           placeholder="a EUR" aria-label="Prezzo massimo in euro" style="width: 7em">
+    <select name="ordine" aria-label="Ordina per">
+      <option value="" {% if not sort %}selected{% endif %}>Ordine: {{ "numero" if chosen else "nome" }}</option>
+      <option value="nome" {% if sort == "nome" %}selected{% endif %}>Nome</option>
+      <option value="numero" {% if sort == "numero" %}selected{% endif %}>Numero di collezione</option>
+      <option value="prezzo_asc" {% if sort == "prezzo_asc" %}selected{% endif %}>Prezzo crescente</option>
+      <option value="prezzo_desc" {% if sort == "prezzo_desc" %}selected{% endif %}>Prezzo decrescente</option>
+    </select>
+    {% if selected_rarity or prezzo_min or prezzo_max or sort %}
+      <a class="sec" href="/search?{% if term %}q={{ term | urlencode }}&{% endif %}{% if chosen %}expansion={{ chosen['id'] }}{% endif %}">Togli i filtri</a>
+    {% endif %}
+  </div>
 </form>
 
 {% if error %}
@@ -37,20 +59,27 @@
 </div>
 {% endif %}
 
-{% if term or chosen %}
+{% if term or chosen or narrowed %}
 <div class="panel">
   {% if chosen %}
     {% set title = (chosen["code"] | upper) ~ (' - "' ~ term ~ '"' if term else ' - tutte le carte') %}
-  {% else %}
+  {% elif term %}
     {% set title = 'Risultati per "' ~ term ~ '"' %}
+  {% else %}
+    {% set title = "Carte filtrate" %}
   {% endif %}
+  {% set filtri = [] %}
+  {% if selected_rarity %}{% set _ = filtri.append(selected_rarity) %}{% endif %}
+  {% if prezzo_min %}{% set _ = filtri.append("da " ~ prezzo_min ~ " EUR") %}{% endif %}
+  {% if prezzo_max %}{% set _ = filtri.append("fino a " ~ prezzo_max ~ " EUR") %}{% endif %}
+  {% if filtri %}{% set title = title ~ " - " ~ filtri | join(", ") %}{% endif %}
   {{ ui.panel_head(title, "search", results | length,
                    None if not chosen or chosen["monitored"] else "fuori dai set monitorati: prezzi raccolti carta per carta") }}
   {% if results %}
   <div class="table-scroll">
   <table>
     <thead>
-      <tr><th>Carta</th><th>Set</th><th>Rarita</th><th style="text-align: right">Azione</th></tr>
+      <tr><th>Carta</th><th>Set</th><th>Rarita</th><th class="num">Minimo</th><th style="text-align: right">Azione</th></tr>
     </thead>
     <tbody>
       {% for row in results %}
@@ -58,6 +87,7 @@
         <td>{{ ui.card_cell(row["blueprint_id"], row["name"], row["image_url"], row["collector_number"]) }}</td>
         <td><span class="set-tag">{{ row["expansion_code"] or "?" }}</span></td>
         <td class="sec">{{ row["rarity"] or "-" }}</td>
+        <td class="num">{{ row["min_price_cents"] | euro }}</td>
         <td style="text-align: right">
           <form method="post" action="/watchlist/{{ row['blueprint_id'] }}">
             <input type="hidden" name="back" value="{{ request.url.path }}{% if request.url.query %}?{{ request.url.query }}{% endif %}">
@@ -77,7 +107,10 @@
   </div>
   {% else %}
     {% call ui.empty_state("Nessuna carta trovata", "search") %}
-      {% if chosen and term %}
+      {% if narrowed %}
+        Nessuna carta corrisponde ai filtri scelti. I filtri di prezzo
+        considerano solo le carte che hanno gia' un prezzo raccolto.
+      {% elif chosen and term %}
         Nessuna carta di {{ chosen["code"] | upper }} corrisponde a "{{ term }}".
       {% elif chosen %}
         Nessuna carta registrata per {{ chosen["code"] | upper }}.

@@ -292,6 +292,10 @@ def create_app(
         request: Request,
         q: str = "",
         expansion: str = "",
+        rarity: str = "",
+        prezzo_min: str = "",
+        prezzo_max: str = "",
+        ordine: str = "",
         conn: sqlite3.Connection = Depends(get_conn),
     ) -> HTMLResponse:
         catalog = queries.catalog_expansions(conn)
@@ -320,12 +324,33 @@ def create_app(
                     f"CardTrader: {exc}. Controlla il token in .env."
                 )
 
-        if chosen is not None:
+        expansion_id = int(chosen["id"]) if chosen is not None else None
+        rarities = queries.search_rarities(conn, expansion_id)
+        # Solo valori esistenti: una rarita' inventata nell'indirizzo non
+        # deve svuotare la pagina.
+        selected_rarity = rarity.strip() if rarity.strip() in rarities else ""
+        min_cents = parse_money(prezzo_min)
+        max_cents = parse_money(prezzo_max)
+        if min_cents is not None and max_cents is not None and min_cents > max_cents:
+            min_cents, max_cents = max_cents, min_cents
+        sort = ordine if ordine in queries.SEARCH_SORTS else ""
+
+        # Basta un filtro qualsiasi per cercare: "tutte le Special Rare sotto
+        # i 50 euro" non ha bisogno di un nome.
+        narrowed = bool(
+            selected_rarity or min_cents is not None or max_cents is not None
+        )
+        if chosen is not None or q.strip() or narrowed:
             results = queries.search_cards(
-                conn, q, expansion_id=int(chosen["id"]), limit=500
+                conn,
+                q,
+                expansion_id=expansion_id,
+                rarity=selected_rarity or None,
+                min_cents=min_cents,
+                max_cents=max_cents,
+                sort=sort or None,
+                limit=500 if chosen is not None or narrowed else 40,
             )
-        elif q.strip():
-            results = queries.search_cards(conn, q)
         else:
             results = []
 
@@ -337,6 +362,12 @@ def create_app(
             catalog=catalog,
             chosen=chosen,
             error=error,
+            rarities=rarities,
+            selected_rarity=selected_rarity,
+            prezzo_min=_euro(min_cents) if min_cents is not None else "",
+            prezzo_max=_euro(max_cents) if max_cents is not None else "",
+            sort=sort,
+            narrowed=narrowed,
         )
 
     @app.get("/market", response_class=HTMLResponse)

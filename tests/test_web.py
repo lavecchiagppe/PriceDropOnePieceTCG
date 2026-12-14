@@ -746,3 +746,44 @@ def test_threshold_is_saved_and_removed_from_the_watchlist_page(client, settings
             "SELECT target_price_cents FROM watchlist WHERE blueprint_id = 406121"
         ).fetchone()
     assert row["target_price_cents"] is None
+
+
+def test_search_filters_by_rarity_without_a_name(settings):
+    with db.session(settings.database_path) as conn:
+        rows = queries.search_cards(conn, "", rarity="Super Rare")
+    assert [row["name"] for row in rows] == ["Mr.3(Galdino)"]
+
+
+def test_search_filters_by_price_and_sorts(settings):
+    with db.session(settings.database_path) as conn:
+        cheap = queries.search_cards(conn, "", max_cents=5000)
+        dear = queries.search_cards(conn, "", min_cents=5000)
+        by_price = queries.search_cards(conn, "", sort="prezzo_desc")
+    assert [row["blueprint_id"] for row in cheap] == [393047]
+    assert [row["blueprint_id"] for row in dear] == [406121]
+    assert [row["blueprint_id"] for row in by_price] == [406121, 393047]
+    # Il prezzo e' quello dell'ultima rilevazione.
+    assert by_price[0]["min_price_cents"] == 80054.0
+
+
+def test_search_ignores_an_unknown_sort(settings):
+    with db.session(settings.database_path) as conn:
+        rows = queries.search_cards(conn, "", sort="; DROP TABLE cards")
+    assert len(rows) == 2
+
+
+def test_search_page_filters_by_rarity_and_price(client):
+    response = client.get("/search?rarity=Super+Rare")
+    assert response.status_code == 200
+    assert "Mr.3(Galdino)" in response.text
+    assert "Edward.Newgate" not in response.text
+
+    response = client.get("/search?prezzo_min=100&prezzo_max=2000,00")
+    assert "Edward.Newgate" in response.text
+    assert "Mr.3(Galdino)" not in response.text
+
+
+def test_search_page_ignores_an_invented_rarity(client):
+    response = client.get("/search?rarity=Inventata")
+    assert response.status_code == 200
+    assert "Carte filtrate" not in response.text

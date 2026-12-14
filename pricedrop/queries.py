@@ -307,40 +307,105 @@ def card_alerts(
     ).fetchall()
 
 
+SEARCH_SORTS = {
+    "nome": "name COLLATE NOCASE, collector_number",
+    "numero": "collector_number, name COLLATE NOCASE",
+    "prezzo_asc": "min_price_cents IS NULL, min_price_cents, name COLLATE NOCASE",
+    "prezzo_desc": "min_price_cents IS NULL, min_price_cents DESC, name COLLATE NOCASE",
+}
+
+
 def search_cards(
     conn: sqlite3.Connection,
     term: str,
     *,
     expansion_id: int | None = None,
+    rarity: str | None = None,
+    min_cents: int | None = None,
+    max_cents: int | None = None,
+    sort: str | None = None,
     limit: int = 40,
 ) -> list[sqlite3.Row]:
-    """Ricerca per nome, eventualmente dentro una sola espansione.
+    """Ricerca per nome, con filtri facoltativi per set, rarita e prezzo.
 
-    Il termine e passato come parametro, non concatenato. Con un'espansione
-    scelta il termine puo' essere vuoto: si sfoglia il set intero, in ordine
-    di numero di collezione.
+    Il termine e i filtri sono passati come parametri, mai concatenati;
+    l'ordinamento si sceglie solo fra le voci di SEARCH_SORTS. Con un'espansione
+    scelta il termine puo' essere vuoto: si sfoglia il set intero, in ordine di
+    numero di collezione.
+
+    Il prezzo e' quello dell'ultima rilevazione: le carte mai quotate non
+    hanno prezzo, e un filtro di prezzo le esclude.
     """
     pattern = f"%{term.strip()}%"
     clause = ""
     params: tuple = (pattern,)
     if expansion_id is not None:
-        clause = " AND c.expansion_id = ?"
+        clause += " AND c.expansion_id = ?"
         params += (expansion_id,)
-    order = "c.collector_number, c.name" if expansion_id is not None else "c.name"
+    if rarity:
+        clause += " AND c.rarity = ?"
+        params += (rarity,)
+
+    outer = ""
+    outer_params: tuple = ()
+    if min_cents is not None:
+        outer += " AND min_price_cents >= ?"
+        outer_params += (min_cents,)
+    if max_cents is not None:
+        outer += " AND min_price_cents <= ?"
+        outer_params += (max_cents,)
+
+    if sort not in SEARCH_SORTS:
+        sort = "numero" if expansion_id is not None else "nome"
+    order = SEARCH_SORTS[sort]
+
     return conn.execute(
         f"""
-        SELECT c.blueprint_id, c.name, c.image_url, c.rarity,
-               c.collector_number, e.code AS expansion_code,
-               (w.blueprint_id IS NOT NULL) AS watched
-          FROM cards c
-          LEFT JOIN expansions e ON e.id = c.expansion_id
-          LEFT JOIN watchlist w ON w.blueprint_id = c.blueprint_id
-         WHERE c.name LIKE ?{clause}
+        SELECT * FROM (
+            SELECT c.blueprint_id, c.name, c.image_url, c.rarity,
+                   c.collector_number, e.code AS expansion_code,
+                   (w.blueprint_id IS NOT NULL) AS watched,
+                   (SELECT s.min_price_cents FROM snapshots s
+                     WHERE s.blueprint_id = c.blueprint_id
+                     ORDER BY s.taken_at DESC, s.id DESC LIMIT 1) AS min_price_cents
+              FROM cards c
+              LEFT JOIN expansions e ON e.id = c.expansion_id
+              LEFT JOIN watchlist w ON w.blueprint_id = c.blueprint_id
+             WHERE c.name LIKE ?{clause}
+        )
+         WHERE 1 = 1{outer}
          ORDER BY {order}
          LIMIT ?
         """,
-        params + (limit,),
+        params + outer_params + (limit,),
     ).fetchall()
+
+
+def search_rarities(
+    conn: sqlite3.Connection, expansion_id: int | None = None
+) -> list[str]:
+    """Le rarita fra cui scegliere in Cerca, dentro il set scelto se c'e'.
+
+    A differenza di `rarities`, conta anche le carte senza prezzo: in Cerca
+    si sfogliano pure i set appena scaricati.
+    """
+    clause = ""
+    params: tuple = ()
+    if expansion_id is not None:
+        clause = " AND expansion_id = ?"
+        params = (expansion_id,)
+    return [
+        row["rarity"]
+        for row in conn.execute(
+            f"""
+            SELECT rarity, COUNT(*) AS n FROM cards
+             WHERE rarity IS NOT NULL AND rarity <> ''{clause}
+             GROUP BY rarity
+             ORDER BY n DESC, rarity
+            """,
+            params,
+        )
+    ]
 
 
 def catalog_expansions(conn: sqlite3.Connection) -> list[sqlite3.Row]:
