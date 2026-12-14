@@ -66,7 +66,8 @@
       "blueprint_id": 423175,
       "expansion_id": 4817,
       "nome": "Iceburg",
-      "set": "op18"
+      "set": "op18",
+      "soglia_cents": 500
     }
   ]
 }
