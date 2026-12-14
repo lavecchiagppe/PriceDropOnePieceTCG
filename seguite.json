@@ -49,7 +49,8 @@
       "blueprint_id": 423173,
       "expansion_id": 4817,
       "nome": "Mr.1 & Miss Doublefinger",
-      "set": "op18"
+      "set": "op18",
+      "soglia_cents": 500
     },
     {
       "blueprint_id": 423175,
