@@ -52,7 +52,8 @@
       "blueprint_id": 423169,
       "expansion_id": 4817,
       "nome": "Nico Robin",
-      "set": "op18"
+      "set": "op18",
+      "soglia_cents": 1000
     },
     {
       "blueprint_id": 423170,
