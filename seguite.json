@@ -1,5 +1,5 @@
 {
-  "_nota": "Scritto dalla dashboard a ogni Segui/Togli e a ogni soglia: non modificarlo a mano. La raccolta nel cloud segue queste carte, anche fuori dalle espansioni di config.toml, e manda un avviso quando il prezzo minimo scende sotto soglia_cents.",
+  "_nota": "Scritto dalla dashboard a ogni Segui/Togli, soglia e acquisto: non modificarlo a mano. La raccolta nel cloud segue queste carte, anche fuori dalle espansioni di config.toml, e manda un avviso quando il prezzo minimo scende sotto soglia_cents.",
   "carte": [
     {
       "blueprint_id": 343895,
@@ -33,6 +33,13 @@
       "nome": "Monkey.D.Luffy",
       "set": "op15",
       "soglia_cents": 1500
+    },
+    {
+      "blueprint_id": 393133,
+      "expansion_id": 4548,
+      "nome": "Ms. All Sunday",
+      "set": "op16",
+      "posseduta": true
     },
     {
       "blueprint_id": 408520,
