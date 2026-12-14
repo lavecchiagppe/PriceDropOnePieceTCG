@@ -17,7 +17,8 @@
       "blueprint_id": 354294,
       "expansion_id": 4241,
       "nome": "Gol.D.Roger",
-      "set": "op13"
+      "set": "op13",
+      "soglia_cents": 1500
     },
     {
       "blueprint_id": 376032,
