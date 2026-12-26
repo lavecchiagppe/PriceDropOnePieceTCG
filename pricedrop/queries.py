@@ -278,6 +278,11 @@ def card_info(conn: sqlite3.Connection, blueprint_id: int) -> sqlite3.Row | None
 def history(
     conn: sqlite3.Connection, blueprint_id: int, *, days: int = 90
 ) -> list[sqlite3.Row]:
+    """Rilevazioni di una carta, in ordine di tempo.
+
+    Il cloud tiene il dettaglio solo dei giorni recenti. Per quelli di cui non
+    c'e' piu' nessuna rilevazione vale il riassunto: un punto, a fine giornata.
+    """
     since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(
         timespec="seconds"
     )
@@ -286,9 +291,20 @@ def history(
         SELECT taken_at, min_price_cents, reference_price_cents, eligible_count
           FROM snapshots
          WHERE blueprint_id = ? AND taken_at >= ?
+        UNION ALL
+        SELECT d.last_at, d.last_min_cents, d.last_reference_cents,
+               d.last_eligible
+          FROM daily_prices d
+         WHERE d.blueprint_id = ? AND d.last_at >= ?
+           AND NOT EXISTS (
+               SELECT 1 FROM snapshots s
+                WHERE s.blueprint_id = d.blueprint_id
+                  AND s.taken_at >= d.day
+                  AND s.taken_at < date(d.day, '+1 day')
+           )
          ORDER BY taken_at
         """,
-        (blueprint_id, since),
+        (blueprint_id, since, blueprint_id, since),
     ).fetchall()
 
 
@@ -664,17 +680,18 @@ def portfolio_history(
     if not quantities:
         return []
 
+    db.refresh_daily(conn)
     since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(
         timespec="seconds"
     )
     placeholders = ",".join("?" * len(quantities))
     rows = conn.execute(
         f"""
-        SELECT blueprint_id, substr(taken_at, 1, 10) AS day,
-               reference_price_cents, taken_at
-          FROM snapshots
-         WHERE blueprint_id IN ({placeholders}) AND taken_at >= ?
-         ORDER BY taken_at
+        SELECT blueprint_id, day,
+               last_reference_cents AS reference_price_cents
+          FROM daily_prices
+         WHERE blueprint_id IN ({placeholders}) AND last_at >= ?
+         ORDER BY day
         """,
         (*quantities.keys(), since),
     ).fetchall()

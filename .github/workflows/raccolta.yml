@@ -172,6 +172,15 @@ jobs:
         with:
           database: ${{ env.DB }}
 
+      # Con una rilevazione ogni 5 minuti il database cresce di 10 MB al giorno.
+      # Del passato resta il riassunto giornaliero; il PC conserva il dettaglio
+      # che ha gia' scaricato. Senza giorni nuovi da togliere non fa nulla.
+      - name: Alleggerisci lo storico oltre i 14 giorni
+        env:
+          DATABASE_PATH: ${{ env.DB }}
+          PRICEDROP_PRUNE_DAYS: "14"
+        run: python -m pricedrop prune
+
       - name: Aggiorna la copia durevole, una volta al giorno
         id: backup
         # Gira anche se una rilevazione e' fallita: meglio salvare lo storico

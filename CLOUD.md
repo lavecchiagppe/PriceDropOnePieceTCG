@@ -111,10 +111,28 @@ Ora il file viaggia su tre binari, con ruoli distinti:
 |---|---|---|
 | Cache di Actions | passa il database da un ciclo al successivo | nessuno sulla cronologia git |
 | Artifact | riscritto a ogni rilevazione; da qui si allinea il PC | nessuno; su repo pubblico lo spazio e gratuito |
-| Branch `dati` | copia durevole se la cache viene sfrattata | un commit al giorno, ~275 KB |
+| Branch `dati` | copia durevole se la cache viene sfrattata | un commit al giorno, ~20 MB compressi |
 
 Il branch `dati` tiene **un solo commit**: viene ricreato ogni volta come branch
 orfano, perche serve l'ultima copia buona, non la storia di tutti i giorni.
+
+### Quanto dettaglio resta
+
+GitHub rifiuta i file oltre i 100 MB, e il database cresceva di 10 MB al giorno:
+a dicembre 2026 il backup e rimasto fermo tre settimane per questo. Ora:
+
+- **La copia e compressa** (`pricedrop.db.gz`), circa un quinto dell'originale.
+- **Nel cloud il dettaglio dura 14 giorni.** Dei giorni precedenti resta il
+  riassunto giornaliero, e nei grafici un punto al giorno. Prima di togliere una
+  rilevazione si controlla che il suo giorno sia riassunto; l'ultimo prezzo di
+  ogni carta resta comunque. I giorni si cambiano con `PRICEDROP_PRUNE_DAYS` in
+  `raccolta.yml`.
+- **Il PC non cancella nulla**: conserva tutto il dettaglio che ha scaricato. Se
+  resta spento oltre 14 giorni, dei giorni persi riceve i riassunti.
+- **Se il backup fallisce arriva un'email**, al massimo una al giorno.
+
+Per ripristinare una copia a mano, estrai `data/pricedrop.db.gz` dal branch
+`dati`: contiene il database, ma non collezione e watchlist, che stanno sul PC.
 
 Conseguenza pratica: su `main` il database non c'e, ed e giusto cosi. La
 dashboard locale scrive nello stesso file (collezione, watchlist), e un file

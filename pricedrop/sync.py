@@ -263,6 +263,28 @@ def _columns(conn: sqlite3.Connection, table: str, schema: str = "main") -> list
     return [row[1] for row in conn.execute(f"PRAGMA {schema}.table_info({table})")]
 
 
+def _merge_daily(conn: sqlite3.Connection) -> None:
+    """Porta i riassunti giornalieri piu' completi di quelli locali.
+
+    Di norma il PC se li calcola dagli snapshot, ma dei giorni vecchi il cloud
+    conserva solo il riassunto: un PC rimasto spento a lungo avrebbe un buco.
+    Fra due riassunti dello stesso giorno vince quello con piu' rilevazioni.
+    """
+    colonne = _columns(conn, "daily_prices", "main")
+    if set(colonne) - set(_columns(conn, "daily_prices", "cloud")):
+        return
+    elenco = ", ".join(colonne)
+    aggiorna = ", ".join(
+        f"{c} = excluded.{c}" for c in colonne if c not in ("blueprint_id", "day")
+    )
+    conn.execute(
+        f"INSERT INTO main.daily_prices ({elenco}) "
+        f"SELECT {elenco} FROM cloud.daily_prices WHERE true "
+        f"ON CONFLICT (blueprint_id, day) DO UPDATE SET {aggiorna} "
+        f"WHERE excluded.points > daily_prices.points"
+    )
+
+
 def merge_cloud_into_local(local_path: Path, cloud_path: Path) -> SyncResult:
     """Aggiunge al database locale le righe presenti solo in quello remoto.
 
@@ -299,6 +321,7 @@ def merge_cloud_into_local(local_path: Path, cloud_path: Path) -> SyncResult:
                 )
                 aggiunte = cursore.rowcount if (cursore.rowcount or 0) > 0 else 0
                 conteggi[tabella] = aggiunte
+            _merge_daily(conn)
             conn.commit()
         finally:
             conn.execute("DETACH DATABASE cloud")

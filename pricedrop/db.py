@@ -236,11 +236,14 @@ def _rebuild_day(conn: sqlite3.Connection, blueprint_id: int, day: str) -> None:
         """,
         bounds,
     ).fetchone()
-    if not totals["points"]:
-        conn.execute(
-            "DELETE FROM daily_prices WHERE blueprint_id = ? AND day = ?",
-            (blueprint_id, day),
-        )
+    # Un riassunto fatto su piu' rilevazioni di quelle rimaste non si tocca: il
+    # dettaglio di quel giorno e' stato alleggerito (prune_snapshots), e
+    # rifarlo sulle poche righe superstiti lo rovinerebbe per sempre.
+    known = conn.execute(
+        "SELECT points FROM daily_prices WHERE blueprint_id = ? AND day = ?",
+        (blueprint_id, day),
+    ).fetchone()
+    if totals["points"] < max(known["points"] if known else 0, 1):
         return
 
     first = conn.execute(
@@ -292,7 +295,8 @@ def _rebuild_day(conn: sqlite3.Connection, blueprint_id: int, day: str) -> None:
 def refresh_daily(conn: sqlite3.Connection) -> int:
     """Porta daily_prices in pari con gli snapshot. Restituisce i giorni rifatti.
 
-    Gli snapshot non si modificano mai, si aggiungono soltanto: dalla raccolta
+    Gli snapshot non si modificano mai, si aggiungono soltanto (nel cloud quelli
+    vecchi si tolgono, ma dopo averli riassunti: prune_snapshots). Dalla raccolta
     locale o dal travaso del cloud, e in entrambi i casi con un id piu' alto di
     tutti quelli gia' presenti. Basta quindi ricordare fino a che id si e'
     arrivati e rifare solo le coppie carta/giorno toccate dalle righe nuove.
@@ -336,6 +340,56 @@ def refresh_daily(conn: sqlite3.Connection) -> int:
         raise
     conn.execute("RELEASE refresh_daily")
     return len(pairs)
+
+
+class PruneError(RuntimeError):
+    """Riassunto incompleto: le rilevazioni vecchie non si possono togliere."""
+
+
+# Rilevazioni da togliere: prima del limite, tranne l'ultima di ogni carta.
+# Quella serve sempre, perche' e' il prezzo attuale di una carta che nessuno
+# vende piu': senza, sparirebbe da collezione, watchlist e ricerca.
+_PRUNABLE = """
+    taken_at < ?
+    AND taken_at < (
+        SELECT MAX(altra.taken_at) FROM snapshots altra
+         WHERE altra.blueprint_id = snapshots.blueprint_id
+    )
+"""
+
+
+def prune_snapshots(
+    conn: sqlite3.Connection, keep_days: int, *, today: date | None = None
+) -> int:
+    """Toglie le rilevazioni piu' vecchie di `keep_days` giorni interi.
+
+    Di quei giorni resta il riassunto in daily_prices. E' irreversibile,
+    quindi prima si controlla che il riassunto copra ogni riga da togliere: se
+    ne manca anche una sola non si cancella nulla.
+    """
+    refresh_daily(conn)
+    today = today or datetime.now(timezone.utc).date()
+    limit = ((today - timedelta(days=keep_days)).isoformat(),)
+
+    uncovered = conn.execute(
+        f"""
+        SELECT COUNT(*) FROM (
+            SELECT blueprint_id, substr(taken_at, 1, 10) AS day, COUNT(*) AS n
+              FROM snapshots
+             WHERE {_PRUNABLE}
+             GROUP BY blueprint_id, day
+        ) AS vecchie
+        LEFT JOIN daily_prices d USING (blueprint_id, day)
+        WHERE d.points IS NULL OR d.points < vecchie.n
+        """,
+        limit,
+    ).fetchone()[0]
+    if uncovered:
+        raise PruneError(
+            f"{uncovered} giorni di storico non sono ancora riassunti: "
+            "non cancello nulla."
+        )
+    return conn.execute(f"DELETE FROM snapshots WHERE {_PRUNABLE}", limit).rowcount
 
 
 def upsert_expansions(conn: sqlite3.Connection, expansions: Iterable[dict]) -> int:

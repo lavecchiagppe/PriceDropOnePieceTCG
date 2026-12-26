@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import re
 import sys
 from datetime import datetime
@@ -443,8 +444,52 @@ def cmd_backup_failed(settings: Settings) -> int:
     return 0
 
 
+PRUNE_VARIABLE = "PRICEDROP_PRUNE_DAYS"
+
+
+def cmd_prune(settings: Settings) -> int:
+    """Toglie dal database il dettaglio dei giorni vecchi, gia' riassunti.
+
+    E' pensato per il cloud, e cancella: i giorni da tenere arrivano solo da
+    una variabile d'ambiente, che imposta il workflow. Lanciato per sbaglio
+    sul PC, che conserva tutto il dettaglio, non fa nulla.
+    """
+    raw = os.environ.get(PRUNE_VARIABLE, "").strip()
+    if not raw:
+        print(f"{PRUNE_VARIABLE} non impostata: non cancello nulla.")
+        return 2
+    # Un giorno in piu' della finestra: la regola di calo legge gli snapshot.
+    minimum = settings.trend.window_days + 1
+    if not raw.isdigit() or int(raw) < minimum:
+        print(f"{PRUNE_VARIABLE} deve essere un numero, almeno {minimum}.")
+        return 2
+
+    try:
+        with db.session(settings.database_path) as conn:
+            removed = db.prune_snapshots(conn, int(raw))
+    except db.PruneError as exc:
+        print(exc)
+        return 1
+    if not removed:
+        print("Nessuna rilevazione vecchia da togliere.")
+        return 0
+
+    # SQLite non restituisce lo spazio da se'. VACUUM vuole una connessione
+    # senza transazioni aperte.
+    conn = db.connect(settings.database_path)
+    try:
+        conn.execute("VACUUM")
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    finally:
+        conn.close()
+    size = settings.database_path.stat().st_size / 1048576
+    print(f"Tolte {removed} rilevazioni gia' riassunte: ora {size:.0f} MB.")
+    return 0
+
+
 COMMANDS = {
     "backup-failed": cmd_backup_failed,
+    "prune": cmd_prune,
     "check": cmd_check,
     "games": cmd_games,
     "sets": cmd_sets,
@@ -461,6 +506,7 @@ COMMANDS = {
 # Comandi che funzionano senza token, perche non toccano la rete.
 OFFLINE_COMMANDS = {
     "backup-failed",
+    "prune",
     "init-db",
     "status",
     "alerts",
