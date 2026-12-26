@@ -396,7 +396,55 @@ def cmd_status(settings: Settings) -> int:
     return 0
 
 
+BACKUP_WARNING_KEY = "backup_ultimo_avviso"
+
+
+def cmd_backup_failed(settings: Settings) -> int:
+    """Avvisa per email che la copia durevole non si salva piu'.
+
+    Lo lancia il workflow quando il backup giornaliero fallisce. Il ciclo si
+    ripete ogni quarto d'ora: l'avviso parte una volta al giorno, e il giorno
+    si segna solo se l'email e' stata accettata.
+    """
+    from .notifiers import EmailNotifier
+
+    today = db.utcnow()[:10]
+    with db.session(settings.database_path) as conn:
+        row = conn.execute(
+            "SELECT value FROM meta WHERE key = ?", (BACKUP_WARNING_KEY,)
+        ).fetchone()
+        if row is not None and row["value"] == today:
+            print("Avviso di oggi gia' inviato.")
+            return 0
+
+        email = next(
+            channel
+            for channel in build_notifiers(settings)
+            if isinstance(channel, EmailNotifier)
+        )
+        sent = email.send_text(
+            "PriceDrop: il backup dei prezzi non funziona",
+            "La copia di sicurezza giornaliera del database non e' riuscita.\n\n"
+            "Raccolta prezzi e avvisi possono funzionare lo stesso, ma se le "
+            "copie temporanee andassero perse si perderebbe lo storico piu' "
+            "recente.\n\n"
+            "Il motivo e' nel log dell'ultimo run \"Raccolta prezzi\", nella "
+            "scheda Actions del repository, allo step \"Aggiorna la copia "
+            "durevole\".\n",
+        )
+        if not sent:
+            print("Avviso non inviato: email non configurata o rifiutata.")
+            return 1
+        conn.execute(
+            "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
+            (BACKUP_WARNING_KEY, today),
+        )
+    print("Avviso inviato.")
+    return 0
+
+
 COMMANDS = {
+    "backup-failed": cmd_backup_failed,
     "check": cmd_check,
     "games": cmd_games,
     "sets": cmd_sets,
@@ -411,7 +459,15 @@ COMMANDS = {
 }
 
 # Comandi che funzionano senza token, perche non toccano la rete.
-OFFLINE_COMMANDS = {"init-db", "status", "alerts", "trends", "notify", "sync"}
+OFFLINE_COMMANDS = {
+    "backup-failed",
+    "init-db",
+    "status",
+    "alerts",
+    "trends",
+    "notify",
+    "sync",
+}
 
 
 def main(argv: list[str] | None = None) -> int:

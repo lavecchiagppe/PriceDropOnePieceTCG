@@ -136,11 +136,16 @@ jobs:
         run: |
           if git fetch origin "$BRANCH_DATI" 2>/dev/null; then
             mkdir -p data
-            if git show "origin/$BRANCH_DATI:$DB" > "$DB" 2>/dev/null; then
+            if git show "origin/$BRANCH_DATI:$DB.gz" > "$DB.gz" 2>/dev/null; then
+              # Un archivio rovinato ferma il run: proseguire vorrebbe dire
+              # ripartire da zero e poi sovrascrivere la copia durevole.
+              gunzip -f "$DB.gz"
               echo "Storico recuperato dal branch $BRANCH_DATI."
+            elif git show "origin/$BRANCH_DATI:$DB" > "$DB" 2>/dev/null; then
+              echo "Storico recuperato dal branch $BRANCH_DATI, copia non compressa."
             else
               echo "Il branch $BRANCH_DATI non contiene il database: si parte da zero."
-              rm -f "$DB"
+              rm -f "$DB" "$DB.gz"
             fi
           else
             echo "Nessun branch $BRANCH_DATI: si parte da zero."
@@ -167,16 +172,8 @@ jobs:
         with:
           database: ${{ env.DB }}
 
-      # Il salvataggio e' esplicito e `always()`: se una rilevazione fallisce a
-      # meta' job, lo storico raccolto fino a quel punto non va perso.
-      - name: Salva il database nella cache
-        if: always() && hashFiles(env.DB) != ''
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ env.DB }}
-          key: database-${{ github.run_id }}
-
       - name: Aggiorna la copia durevole, una volta al giorno
+        id: backup
         # Gira anche se una rilevazione e' fallita: meglio salvare lo storico
         # raccolto fin li' che perdere la giornata per un errore di rete.
         if: always()
@@ -196,6 +193,15 @@ jobs:
             exit 0
           fi
           echo "Aggiorno il branch $BRANCH_DATI per il giorno $oggi."
+          # GitHub rifiuta i file oltre i 100 MB. Compresso, il database pesa
+          # circa un quinto. Il controllo lascia un margine e un errore chiaro.
+          gzip -c "$DB" > "$DB.gz"
+          peso=$(( $(stat -c %s "$DB.gz") / 1048576 ))
+          echo "Copia compressa: ${peso} MB."
+          if [ "$peso" -ge 95 ]; then
+            echo "::error::La copia compressa pesa ${peso} MB, troppo vicina al limite di 100."
+            exit 1
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           # Il branch dati tiene un solo commit: serve l'ultima copia buona,
@@ -203,9 +209,27 @@ jobs:
           # volta tiene il repository piccolo per sempre.
           git checkout --orphan "$BRANCH_DATI"
           git reset
-          git add -f "$DB"
+          git add -f "$DB.gz"
           git commit -q -m "Database al $oggi"
           git push -f origin "HEAD:$BRANCH_DATI"
+
+      # Un backup rotto non si nota: la raccolta va avanti lo stesso. E' gia'
+      # rimasto fermo tre settimane senza che nessuno se ne accorgesse.
+      - name: Avvisa se il backup non riesce
+        if: always() && steps.backup.outcome == 'failure'
+        env:
+          DATABASE_PATH: ${{ env.DB }}
+        run: python -m pricedrop backup-failed
+
+      # Il salvataggio e' esplicito e `always()`: se una rilevazione fallisce a
+      # meta' job, lo storico raccolto fino a quel punto non va perso. Sta dopo
+      # l'avviso perche' il database ricorda se quello di oggi e' gia' partito.
+      - name: Salva il database nella cache
+        if: always() && hashFiles(env.DB) != ''
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.DB }}
+          key: database-${{ github.run_id }}
 
       # L'anello successivo della catena. `always()` perche' un ciclo fallito
       # non deve spezzarla: il prossimo run riprende lo storico dalla cache e

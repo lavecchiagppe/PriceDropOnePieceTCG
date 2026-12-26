@@ -92,10 +92,20 @@ class EmailNotifier:
         return server
 
     def send(self, alert: Alert) -> bool:
+        return self.enabled and self._deliver(self.build_message(alert))
+
+    def send_text(self, subject: str, body: str) -> bool:
+        """Un messaggio di servizio, che non riguarda una carta."""
         if not self.enabled:
             return False
+        message = EmailMessage()
+        message["Subject"] = subject
+        message["From"] = self._sender
+        message["To"] = self._recipient
+        message.set_content(body)
+        return self._deliver(message)
 
-        message = self.build_message(alert)
+    def _deliver(self, message: EmailMessage) -> bool:
         try:
             with self._connect() as server:
                 server.login(self._user, self._password)
