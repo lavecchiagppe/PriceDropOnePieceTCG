@@ -563,15 +563,9 @@ class Holding:
         return self.pnl / cost
 
 
+# Come in LATEST_SNAPSHOT_SQL: una lettura puntuale dall'indice per acquisto.
+# Numerare tutti gli snapshot per tenerne uno bloccava la pagina per minuti.
 HOLDINGS_SQL = """
-WITH ranked AS (
-    SELECT s.blueprint_id, s.reference_price_cents, s.min_price_cents,
-           s.currency, s.taken_at,
-           ROW_NUMBER() OVER (
-               PARTITION BY s.blueprint_id ORDER BY s.taken_at DESC, s.id DESC
-           ) AS rn
-      FROM snapshots s
-)
 SELECT h.id, h.blueprint_id, h.quantity, h.purchase_price_cents, h.condition,
        h.acquired_at, h.note,
        c.name AS card_name, c.image_url AS image_url, e.code AS expansion_code,
@@ -579,7 +573,12 @@ SELECT h.id, h.blueprint_id, h.quantity, h.purchase_price_cents, h.condition,
   FROM collection h
   LEFT JOIN cards c USING (blueprint_id)
   LEFT JOIN expansions e ON e.id = c.expansion_id
-  LEFT JOIN ranked r ON r.blueprint_id = h.blueprint_id AND r.rn = 1
+  LEFT JOIN snapshots r ON r.id = (
+      SELECT s.id FROM snapshots s
+       WHERE s.blueprint_id = h.blueprint_id
+       ORDER BY s.taken_at DESC, s.id DESC
+       LIMIT 1
+  )
  ORDER BY h.id DESC
 """
 
