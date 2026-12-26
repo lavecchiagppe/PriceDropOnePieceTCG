@@ -18,10 +18,14 @@ segnalazione: e cio che impedisce di notificare due volte la stessa offerta.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Iterable, Mapping
+from typing import TYPE_CHECKING, Iterable, Mapping
 
 from .config import OutlierSettings, TrendSettings
 from .listings import Quote
+
+if TYPE_CHECKING:
+    # Solo per i tipi: cardmarket importa db, che importa questo modulo.
+    from .cardmarket import Comparison
 
 CARD_URL = "https://www.cardtrader.com/cards/{blueprint_id}"
 
@@ -44,6 +48,8 @@ class Alert:
     eligible_count: int = 0
     listing_id: int | None = None
     seller: str | None = None
+    # Aggiunto dopo la valutazione: non decide se segnalare, informa e basta.
+    cardmarket: Comparison | None = None
 
     @property
     def saving_cents(self) -> float:

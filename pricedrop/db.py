@@ -133,6 +133,20 @@ CREATE TABLE IF NOT EXISTS meta (
     value   TEXT
 );
 
+-- Listino Cardmarket, una riga per carta per giorno (vedi cardmarket.py).
+CREATE TABLE IF NOT EXISTS cardmarket_prices (
+    blueprint_id    INTEGER NOT NULL,
+    day             TEXT    NOT NULL,
+    product_id      INTEGER NOT NULL,
+    avg7_cents      INTEGER,
+    trend_cents     INTEGER,
+    low_cents       INTEGER,
+    PRIMARY KEY (blueprint_id, day),
+    FOREIGN KEY (blueprint_id) REFERENCES cards (blueprint_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_cardmarket_day ON cardmarket_prices (day);
+
 -- Esito di ogni ciclo di raccolta, per diagnosticare i buchi nello storico.
 CREATE TABLE IF NOT EXISTS collection_runs (
     id              INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -158,6 +172,9 @@ def utcnow() -> str:
 LATER_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("cards", "rarity", "TEXT"),
     ("cards", "version", "TEXT"),
+    # Prezzo Cardmarket al momento della segnalazione, se c'era: servira' a
+    # capire quali avvisi erano davvero convenienti.
+    ("alerts", "cardmarket_cents", "INTEGER"),
 )
 
 
@@ -492,8 +509,8 @@ def record_alerts(
             INSERT INTO alerts (
                 fingerprint, blueprint_id, listing_id, rule, price_cents,
                 reference_price_cents, discount_ratio, currency, seller,
-                created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                created_at, cardmarket_cents
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (fingerprint) DO NOTHING
             """,
             (
@@ -507,6 +524,7 @@ def record_alerts(
                 alert.currency,
                 alert.seller,
                 now,
+                alert.cardmarket.price_cents if alert.cardmarket else None,
             ),
         )
         if cursor.rowcount:

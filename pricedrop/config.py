@@ -47,6 +47,19 @@ class TrendSettings:
 
 
 @dataclass(frozen=True, slots=True)
+class CardmarketSettings:
+    """Confronto col listino Cardmarket.
+
+    Spento se non lo accende config.toml: un Settings costruito a mano, come
+    nei test, non deve scaricare nulla dalla rete.
+    """
+
+    enabled: bool = False
+    # Oltre questa eta' un prezzo non si mostra piu'.
+    max_age_days: int = 3
+
+
+@dataclass(frozen=True, slots=True)
 class Settings:
     cardtrader_token: str
     provider_name: str = "cardtrader"
@@ -78,6 +91,7 @@ class Settings:
     filters: FilterSettings = field(default_factory=FilterSettings)
     outlier: OutlierSettings = field(default_factory=OutlierSettings)
     trend: TrendSettings = field(default_factory=TrendSettings)
+    cardmarket: CardmarketSettings = field(default_factory=CardmarketSettings)
 
     @property
     def telegram_enabled(self) -> bool:
@@ -134,6 +148,7 @@ def load_settings(
     filters = raw.get("filters", {})
     outlier = raw.get("outlier", {})
     trend = raw.get("trend", {})
+    cardmarket = raw.get("cardmarket", {})
     notifications = raw.get("notifications", {})
     schedule = raw.get("schedule", {})
 
@@ -182,5 +197,9 @@ def load_settings(
             threshold=float(trend.get("threshold", 0.15)),
             min_points=int(trend.get("min_points", 5)),
             min_saving_cents=int(trend.get("min_saving_cents", 300)),
+        ),
+        cardmarket=CardmarketSettings(
+            enabled=bool(cardmarket.get("enabled", False)),
+            max_age_days=int(cardmarket.get("max_age_days", 3)),
         ),
     )

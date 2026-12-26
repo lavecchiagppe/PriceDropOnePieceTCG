@@ -66,6 +66,25 @@
 {% endmacro %}
 
 {# --------------------------------------------------------------------
+   Confronto con Cardmarket: prezzo e, sotto, lo sconto reale. Il listino
+   e in euro, quindi con un'altra valuta non si confronta nulla.
+   -------------------------------------------------------------------- #}
+{% macro cardmarket_cell(found, min_cents, currency) %}
+  {% if found and currency == "EUR" %}
+    {{ found.price_cents | euro }}
+    {# Nella tabella il testo e corto, altrimenti va a capo e raddoppia
+       l'altezza delle righe: la frase intera sta nel suggerimento. #}
+    <div class="sec" style="font-size: 12px; white-space: nowrap"
+         title="{{ found.label | capitalize }}, listino del {{ found.day_label }}: {{ found.verdict(min_cents) }}">
+      {{ found.short_verdict(min_cents) }}
+      {% if found.uncertain %}<br>edizione da verificare{% endif %}
+    </div>
+  {% else %}
+    <span class="sec">-</span>
+  {% endif %}
+{% endmacro %}
+
+{# --------------------------------------------------------------------
    Barra di intensita. `ratio` e la quota da mostrare (0-1), `full` il
    valore che riempie la barra: oltre quello la barra resta piena, cosi
    un caso estremo non schiaccia tutti gli altri.

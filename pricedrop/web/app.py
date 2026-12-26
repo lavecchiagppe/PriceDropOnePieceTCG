@@ -13,7 +13,7 @@ from fastapi import Depends, FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
-from .. import analysis, db, queries
+from .. import analysis, cardmarket, db, queries
 from ..config import Settings, load_settings
 from ..followed import FollowedPublisher
 from ..providers.base import PriceProvider
@@ -227,6 +227,7 @@ def create_app(
                 rarity=selected_rarity or None,
             ),
             runs=queries.runs(conn, limit=6),
+            cardmarket=cardmarket.comparisons(conn, settings),
             **chosen,
         )
 
@@ -258,6 +259,7 @@ def create_app(
             sparklines=sparklines,
             pending=queries.watchlist_pending(conn),
             publisher=publisher,
+            cardmarket=cardmarket.comparisons(conn, settings),
             **chosen,
         )
 
@@ -284,6 +286,7 @@ def create_app(
                 label=f"Andamento del prezzo di {info['name'] if info else blueprint_id}",
             ),
             alerts=queries.card_alerts(conn, blueprint_id),
+            cardmarket=cardmarket.comparisons(conn, settings),
             days=days,
         )
 

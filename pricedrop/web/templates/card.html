@@ -57,6 +57,22 @@
     <div class="value">{{ latest["eligible_count"] }}</div>
     <div class="note">eleggibili CardTrader Zero</div>
   </div>
+  {% if settings.cardmarket.enabled %}
+  {% set found = cardmarket.get(blueprint_id) if latest["currency"] == "EUR" else none %}
+  <div class="stat">
+    <div class="label">{{ ui.icon("tag", 13) }} Cardmarket{% if found %}, {{ found.label }}{% endif %}</div>
+    {% if found %}
+    <div class="value">{{ found.price_cents | euro }}</div>
+    <div class="note">
+      {{ found.verdict(latest["min_price_cents"]) }}{% if found.uncertain %}, edizione da verificare{% endif %}.
+      Listino del {{ found.day_label }}
+    </div>
+    {% else %}
+    <div class="value">-</div>
+    <div class="note">prezzo non disponibile</div>
+    {% endif %}
+  </div>
+  {% endif %}
 </div>
 {% else %}
 <div class="notice warn">

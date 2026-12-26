@@ -339,6 +339,32 @@ viene notificata due volte. Se il venditore abbassa ancora, quella e una notizia
 nuova e arriva una seconda notifica. La regola di trend notifica al massimo una
 volta al giorno per carta.
 
+## Confronto con Cardmarket
+
+Le regole qui sopra misurano lo sconto contro le altre inserzioni di CardTrader.
+Se tutto CardTrader e caro, uno sconto sembra piu grande di quello che e. Per
+questo la pagina della carta, la watchlist, le occasioni e gli avvisi mostrano
+anche il prezzo Cardmarket e lo **sconto reale** rispetto a quello.
+
+Il confronto informa e basta: non aggiunge, toglie o riordina gli avvisi. Il
+prezzo del momento viene salvato con ogni segnalazione, cosi in futuro si potra
+valutare quali erano davvero convenienti.
+
+- **Da dove viene.** Dal listino pubblico di Cardmarket, scaricato una volta al
+  giorno durante la raccolta, senza account. Se manca o non risponde, raccolta
+  e avvisi vanno avanti con l'ultimo prezzo valido, se c'e, e si riprova dopo
+  un'ora.
+- **Quale prezzo.** La media a 7 giorni o, se manca, la tendenza. Il listino non
+  distingue condizione e lingua, quindi il prezzo piu basso non viene mostrato:
+  puo riferirsi a una carta rovinata. Spedizione e commissioni sono escluse.
+- **Edizione da verificare.** Molte carte hanno due codici Cardmarket: si usa il
+  primo, che a giudicare dalle date sembra l'edizione inglese. Con un codice
+  solo, come in OP18 ed EB05, l'edizione non e certa e la pagina lo dice.
+- **Carte nuove.** Il primo confronto arriva col listino successivo.
+
+Si regola nella sezione `[cardmarket]` di `config.toml`: `enabled = false` lo
+spegne, `max_age_days` dice dopo quanti giorni un prezzo e troppo vecchio.
+
 ## Notifiche
 
 **Toast di Windows**: attivi per impostazione predefinita, richiedono

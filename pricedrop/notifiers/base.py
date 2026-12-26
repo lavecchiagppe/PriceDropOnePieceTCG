@@ -6,6 +6,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import Protocol, Sequence, runtime_checkable
 
+from ..cardmarket import Comparison
 from ..rules import RULE_TARGET, RULE_TREND, Alert
 
 logger = logging.getLogger(__name__)
@@ -29,6 +30,14 @@ class Notifier(Protocol):
 
 def _money(cents: float, currency: str) -> str:
     return f"{cents / 100:.2f} {currency}"
+
+
+def _cardmarket_line(found: Comparison, price_cents: float) -> str:
+    line = (
+        f"Cardmarket {_money(found.price_cents, 'EUR')} ({found.label}): "
+        f"{found.verdict(price_cents)}"
+    )
+    return f"{line}, edizione da verificare" if found.uncertain else line
 
 
 def format_title(alert: Alert) -> str:
@@ -63,6 +72,9 @@ def format_body(alert: Alert) -> str:
             f"Sotto del {alert.discount_ratio * 100:.0f}%, "
             f"risparmio {_money(alert.saving_cents, alert.currency)}",
         ]
+
+    if alert.cardmarket is not None:
+        lines.append(_cardmarket_line(alert.cardmarket, alert.price_cents))
 
     details = []
     if alert.eligible_count:

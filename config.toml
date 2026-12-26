@@ -65,6 +65,13 @@ min_points = 5
 # Risparmio minimo in valore assoluto, in centesimi.
 min_saving_cents = 300
 
+[cardmarket]
+# Confronto col listino pubblico di Cardmarket, scaricato una volta al giorno.
+# Mostra lo sconto reale in pagine e avvisi; non decide quali avvisi partono.
+enabled = true
+# Oltre questi giorni un prezzo conta come non disponibile.
+max_age_days = 3
+
 [schedule]
 # Ciclo di raccolta automatico mentre la dashboard è in esecuzione.
 # Disattivato: la raccolta la fa GitHub Actions, sui server GitHub, ogni

@@ -7,10 +7,10 @@ carta prezzo minimo e prezzo di riferimento, e salva uno snapshot.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 
-from . import db, rules
+from . import cardmarket, db, rules
 from .followed import followed_cards, followed_targets
 from .config import Settings
 from .listings import Quote, build_quote
@@ -318,6 +318,9 @@ def collect(
     today = datetime.now(timezone.utc).date()
     fresh: list[tuple[int, rules.Alert]] = []
 
+    # Prima della transazione: aspettare la rete non deve bloccare il database.
+    cardmarket.refresh(settings)
+
     with db.session(settings.database_path) as conn:
         run_id = db.start_run(conn)
         try:
@@ -420,6 +423,13 @@ def collect(
                 targets=followed_targets(conn, settings.followed_path),
                 day=today.isoformat(),
             )
+            compared = cardmarket.comparisons(conn, settings)
+            candidates = [
+                replace(alert, cardmarket=compared.get(alert.blueprint_id))
+                if alert.currency == cardmarket.CURRENCY
+                else alert
+                for alert in candidates
+            ]
             fresh = db.record_alerts(conn, candidates)
             result.alerts = [alert for _, alert in fresh]
             logger.info(

@@ -252,6 +252,7 @@ def download_cloud_database(artifact_id: int, destination: Path) -> Path:
 _MERGE_PLAN: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("expansions", ("id",)),
     ("cards", ("blueprint_id",)),
+    ("cardmarket_prices", ("blueprint_id", "day")),
     ("snapshots", ("blueprint_id", "taken_at")),
     ("alerts", ("fingerprint",)),
     ("collection_runs", ("started_at",)),

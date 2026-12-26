@@ -27,6 +27,11 @@ riservato ad account professionali) e lo scraping viola i loro ToS. CardTrader �
 un marketplace europeo, prezzi in EUR, copre One Piece, e il suo book di vendita
 è molto correlato a quello Cardmarket.
 
+Aggiornamento del 2026-12-26: Cardmarket pubblica però un listino giornaliero
+scaricabile senza account. Non sostituisce CardTrader, perché non contiene le
+singole inserzioni, ma serve da confronto: vedi il
+[progetto](docs/superpowers/specs/2026-12-26-confronto-cardmarket-design.md).
+
 ### Esito della verifica (fase 0 — completata)
 
 Fonte: documentazione ufficiale CardTrader Full API,

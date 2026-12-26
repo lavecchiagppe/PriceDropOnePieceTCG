@@ -91,6 +91,7 @@
         <th class="num">Riferimento</th>
         <th class="num">Risparmio</th>
         <th class="num">Scostamento</th>
+        {% if settings.cardmarket.enabled %}<th class="num">Cardmarket</th>{% endif %}
       </tr>
     </thead>
     <tbody>
@@ -106,6 +107,9 @@
           {{ (row["reference_price_cents"] - row["min_price_cents"]) | euro }}
         </td>
         <td class="num">{{ ui.mag(row["discount"]) }}</td>
+        {% if settings.cardmarket.enabled %}
+        <td class="num">{{ ui.cardmarket_cell(cardmarket.get(row["blueprint_id"]), row["min_price_cents"], row["currency"]) }}</td>
+        {% endif %}
       </tr>
       {% endfor %}
     </tbody>

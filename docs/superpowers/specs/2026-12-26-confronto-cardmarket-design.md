@@ -1,6 +1,6 @@
 # Confronto prezzi con Cardmarket
 
-Data: 2026-12-26. Stato: da approvare.
+Data: 2026-12-26. Stato: approvato e realizzato.
 
 ## Perché
 

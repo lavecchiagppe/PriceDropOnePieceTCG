@@ -74,6 +74,7 @@
         <th class="num">Minimo</th>
         <th class="num">Riferimento</th>
         <th class="num">Scostamento</th>
+        {% if settings.cardmarket.enabled %}<th class="num">Cardmarket</th>{% endif %}
         <th>30 giorni</th>
         <th>Avvisami sotto</th>
         <th></th>
@@ -94,6 +95,9 @@
             <span class="sec" style="font-variant-numeric: tabular-nums">-{{ row["discount"] | percent }}</span>
           {% endif %}
         </td>
+        {% if settings.cardmarket.enabled %}
+        <td class="num">{{ ui.cardmarket_cell(cardmarket.get(row["blueprint_id"]), row["min_price_cents"], row["currency"]) }}</td>
+        {% endif %}
         <td>{{ sparklines.get(row["blueprint_id"], "") | safe }}</td>
         <td>{{ target_form(row) }}</td>
         <td style="text-align: right">
