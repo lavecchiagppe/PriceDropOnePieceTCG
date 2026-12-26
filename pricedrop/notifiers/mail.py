@@ -22,6 +22,9 @@ from .base import format_body, format_title
 
 logger = logging.getLogger(__name__)
 
+# In testa a ogni oggetto, per riconoscere e filtrare le email in posta.
+SUBJECT_TAG = "[PRICEDROPOPTCG]"
+
 
 def format_html(alert: Alert) -> str:
     """Lo stesso testo delle altre notifiche, con sopra l'immagine della carta.
@@ -95,7 +98,7 @@ class EmailNotifier:
     def build_message(self, alert: Alert) -> EmailMessage:
         """Compone l'email: oggetto come titolo, corpo come le altre notifiche."""
         message = EmailMessage()
-        message["Subject"] = format_title(alert)
+        message["Subject"] = f"{SUBJECT_TAG} {format_title(alert)}"
         message["From"] = self._sender
         message["To"] = self._recipient
         message.set_content(f"{format_body(alert)}\n")
@@ -123,7 +126,7 @@ class EmailNotifier:
         if not self.enabled:
             return False
         message = EmailMessage()
-        message["Subject"] = subject
+        message["Subject"] = f"{SUBJECT_TAG} {subject}"
         message["From"] = self._sender
         message["To"] = self._recipient
         message.set_content(body)

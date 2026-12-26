@@ -230,3 +230,19 @@ def test_card_and_seller_names_are_escaped():
     assert "<b>x</b>" not in html
     assert "<i>" not in html
     assert 'alt="A &quot;B&quot; &lt;i&gt;"' in html
+
+
+# -- oggetto -----------------------------------------------------------------
+
+
+def test_every_subject_starts_with_the_tag(monkeypatch):
+    """Il prefisso serve a riconoscere e filtrare le email in posta."""
+    channel = notifier()
+    sent = []
+    monkeypatch.setattr(channel, "_deliver", lambda m: sent.append(m) or True)
+    channel.send(alert())
+    channel.send_text("backup non riuscito", "testo")
+    assert [m["Subject"] for m in sent] == [
+        "[PRICEDROPOPTCG] Occasione: Edward.Newgate",
+        "[PRICEDROPOPTCG] backup non riuscito",
+    ]

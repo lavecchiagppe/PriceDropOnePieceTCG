@@ -387,7 +387,7 @@ scrivi un messaggio al tuo bot e apri
 
 **Email**: si attiva da se quando `SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD` e
 `EMAIL_TO` sono compilati in `.env`. Parte una email per segnalazione, con il
-nome della carta nell'oggetto e nel corpo lo stesso testo degli altri canali:
+nome della carta nell'oggetto, preceduto da `[PRICEDROPOPTCG]`, e nel corpo lo stesso testo degli altri canali:
 prezzo, riferimento, scostamento, risparmio e link alla carta su CardTrader.
 Sopra il testo c'e' l'immagine della carta, caricata da CardTrader: se il
 programma di posta blocca le immagini remote, va autorizzata.
