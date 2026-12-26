@@ -389,6 +389,8 @@ scrivi un messaggio al tuo bot e apri
 `EMAIL_TO` sono compilati in `.env`. Parte una email per segnalazione, con il
 nome della carta nell'oggetto e nel corpo lo stesso testo degli altri canali:
 prezzo, riferimento, scostamento, risparmio e link alla carta su CardTrader.
+Sopra il testo c'e' l'immagine della carta, caricata da CardTrader: se il
+programma di posta blocca le immagini remote, va autorizzata.
 Il dedup sulle impronte vale anche qui, quindi la stessa inserzione non viene
 rimandata a ogni ciclo.
 

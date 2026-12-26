@@ -789,3 +789,23 @@ def test_a_broken_followed_file_does_not_stop_the_collection(tmp_path):
     result = collect(settings, FakeProvider(books_with_one_good_and_one_thin_card()))
 
     assert result.snapshots_saved == 1
+
+
+def test_alert_carries_the_card_image(tmp_path):
+    """L'email mostra la carta: l'indirizzo arriva dall'anagrafica."""
+    image = "https://cardtrader.com/uploads/7001.jpg"
+
+    class WithImages(FakeProvider):
+        def blueprints(self, expansion_id):
+            return [
+                {**item, "image_url": image}
+                for item in super().blueprints(expansion_id)
+            ]
+
+    channel = RecordingNotifier()
+    collect(
+        make_settings(tmp_path),
+        WithImages(books_with_an_expensive_outlier()),
+        [channel],
+    )
+    assert channel.sent[0].image_url == image

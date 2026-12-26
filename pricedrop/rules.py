@@ -50,6 +50,7 @@ class Alert:
     seller: str | None = None
     # Aggiunto dopo la valutazione: non decide se segnalare, informa e basta.
     cardmarket: Comparison | None = None
+    image_url: str | None = None
 
     @property
     def saving_cents(self) -> float:

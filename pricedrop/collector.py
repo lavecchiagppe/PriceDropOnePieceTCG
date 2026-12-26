@@ -430,6 +430,13 @@ def collect(
                 else alert
                 for alert in candidates
             ]
+            images = db.card_images(
+                conn, [alert.blueprint_id for alert in candidates]
+            )
+            candidates = [
+                replace(alert, image_url=images.get(alert.blueprint_id))
+                for alert in candidates
+            ]
             fresh = db.record_alerts(conn, candidates)
             result.alerts = [alert for _, alert in fresh]
             logger.info(

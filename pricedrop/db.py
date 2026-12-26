@@ -597,6 +597,20 @@ def mark_notified(conn: sqlite3.Connection, alert_ids: Sequence[int]) -> None:
     )
 
 
+def card_images(
+    conn: sqlite3.Connection, blueprint_ids: Iterable[int]
+) -> dict[int, str]:
+    """L'indirizzo dell'immagine delle carte indicate, per chi ne ha una."""
+    images: dict[int, str] = {}
+    for blueprint_id in set(blueprint_ids):
+        row = conn.execute(
+            "SELECT image_url FROM cards WHERE blueprint_id = ?", (blueprint_id,)
+        ).fetchone()
+        if row and row["image_url"]:
+            images[blueprint_id] = row["image_url"]
+    return images
+
+
 def recent_alerts(
     conn: sqlite3.Connection,
     limit: int = 20,

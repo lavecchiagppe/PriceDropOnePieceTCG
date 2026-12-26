@@ -230,9 +230,13 @@ def cmd_notify(settings: Settings) -> int:
 
     print("Canali attivi: " + ", ".join(active))
 
+    blueprint_id = 406121
+    with db.session(settings.database_path) as conn:
+        image_url = db.card_images(conn, [blueprint_id]).get(blueprint_id)
+
     alert = Alert(
         fingerprint="prova",
-        blueprint_id=406121,
+        blueprint_id=blueprint_id,
         rule=RULE_OUTLIER,
         card_name="Prova di notifica - Edward.Newgate",
         currency="EUR",
@@ -241,6 +245,7 @@ def cmd_notify(settings: Settings) -> int:
         eligible_count=7,
         listing_id=1,
         seller="prova",
+        image_url=image_url,
     )
 
     outcome = notify_all(notifiers, [alert])

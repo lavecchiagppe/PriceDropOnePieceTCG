@@ -15,11 +15,33 @@ import logging
 import smtplib
 import ssl
 from email.message import EmailMessage
+from html import escape
 
 from ..rules import Alert
 from .base import format_body, format_title
 
 logger = logging.getLogger(__name__)
+
+
+def format_html(alert: Alert) -> str:
+    """Lo stesso testo delle altre notifiche, con sopra l'immagine della carta.
+
+    L'immagine e un collegamento a CardTrader, non un allegato: il messaggio
+    resta leggero e la raccolta non deve scaricare nulla per comporlo.
+    """
+    url = escape(alert.url)
+    lines = [
+        f'<a href="{url}">{url}</a>' if line == alert.url else escape(line)
+        for line in format_body(alert).splitlines()
+    ]
+    return (
+        '<div style="font-family:sans-serif;font-size:15px;line-height:1.5">'
+        f'<p><a href="{url}"><img src="{escape(alert.image_url or "")}" '
+        f'alt="{escape(alert.card_name)}" width="220" '
+        'style="width:220px;max-width:100%;height:auto;border:0"></a></p>'
+        f"<p><strong>{escape(format_title(alert))}</strong><br>"
+        f"{'<br>'.join(lines)}</p></div>"
+    )
 
 
 class EmailNotifier:
@@ -77,6 +99,8 @@ class EmailNotifier:
         message["From"] = self._sender
         message["To"] = self._recipient
         message.set_content(f"{format_body(alert)}\n")
+        if alert.image_url:
+            message.add_alternative(format_html(alert), subtype="html")
         return message
 
     def _connect(self) -> smtplib.SMTP:

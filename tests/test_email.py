@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import smtplib
+from dataclasses import replace
 
 import pytest
 
@@ -190,3 +191,42 @@ def test_email_stays_off_when_not_configured(tmp_path):
     settings = make_settings(tmp_path)
     channels = {n.name: n.enabled for n in build_notifiers(settings)}
     assert channels["email"] is False
+
+
+# -- immagine della carta ----------------------------------------------------
+
+IMAGE = "https://cardtrader.com/uploads/blueprints/image/406121/preview.webp"
+
+
+def html_of(message) -> str:
+    return message.get_body(preferencelist=("html",)).get_content()
+
+
+def test_the_email_shows_the_card_image():
+    message = notifier().build_message(replace(alert(), image_url=IMAGE))
+    html = html_of(message)
+    assert f'<img src="{IMAGE}"' in html
+    assert "800.54 EUR" in html
+    assert 'href="https://www.cardtrader.com/cards/406121"' in html
+
+
+def test_the_plain_text_stays_next_to_the_image():
+    """Chi legge senza HTML riceve lo stesso testo di prima."""
+    plain = notifier().build_message(alert()).get_content()
+    message = notifier().build_message(replace(alert(), image_url=IMAGE))
+    assert message.get_body(preferencelist=("plain",)).get_content() == plain
+
+
+def test_without_an_image_the_email_is_plain_text():
+    message = notifier().build_message(alert())
+    assert message.get_content_type() == "text/plain"
+
+
+def test_card_and_seller_names_are_escaped():
+    message = notifier().build_message(
+        replace(alert(), image_url=IMAGE, card_name='A "B" <i>', seller="<b>x</b>")
+    )
+    html = html_of(message)
+    assert "<b>x</b>" not in html
+    assert "<i>" not in html
+    assert 'alt="A &quot;B&quot; &lt;i&gt;"' in html
