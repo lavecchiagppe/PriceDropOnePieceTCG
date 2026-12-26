@@ -20,6 +20,7 @@
       {% endif %}
     </p>
     <div class="row">
+      {% if not online %}
       <form method="post" action="/watchlist/{{ blueprint_id }}">
         <input type="hidden" name="back" value="/card/{{ blueprint_id }}">
         <button type="submit" class="ghost">
@@ -27,6 +28,7 @@
           {% if info and info["watched"] %}Togli dalla watchlist{% else %}Segui questa carta{% endif %}
         </button>
       </form>
+      {% endif %}
       <a class="btn ghost"
          href="https://www.cardtrader.com/cards/{{ blueprint_id }}" target="_blank" rel="noopener noreferrer">
         Apri su CardTrader
@@ -111,6 +113,7 @@
 </div>
 </div>
 
+{% if not online %}
 <div class="section">
 <div class="panel">
   {{ ui.panel_head("Aggiungi alla collezione", "wallet") }}
@@ -147,6 +150,7 @@
   </div>
 </div>
 </div>
+{% endif %}
 
 <div class="section grid-2">
   <div class="panel">

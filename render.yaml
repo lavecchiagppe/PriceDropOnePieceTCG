@@ -1,0 +1,26 @@
+# Dashboard online in sola lettura, sul piano gratuito di Render.
+# Istruzioni passo per passo in CLOUD.md.
+services:
+  - type: web
+    name: pricedrop
+    runtime: python
+    plan: free
+    region: frankfurt
+    # Ogni modifica alla watchlist fa un commit su main: pubblicare il sito a
+    # ogni commit non servirebbe. I dati si aggiornano comunque da soli.
+    autoDeployTrigger: "off"
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn --factory pricedrop.web.app:create_app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.10"
+      - key: TZ
+        value: Europe/Rome
+      - key: PRICEDROP_ONLINE
+        value: "1"
+      - key: PRICEDROP_REPOSITORY
+        value: lavecchiagppe/PriceDropOnePieceTCG
+      # La chiede Render alla creazione: almeno 16 caratteri. Non va scritta qui.
+      - key: PRICEDROP_PASSWORD
+        sync: false

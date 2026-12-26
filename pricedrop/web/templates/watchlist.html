@@ -2,8 +2,18 @@
 {% import "_macros.html" as ui %}
 {% block title %}Watchlist - PriceDrop One Piece{% endblock %}
 
+{% macro below_target(row) %}
+  {% set target = row["target_price_cents"] %}
+  {% if target and row["min_price_cents"] is not none and row["min_price_cents"] <= target %}
+    <span class="tag warn" title="Il minimo e' gia' sotto la soglia">sotto</span>
+  {% endif %}
+{% endmacro %}
+
 {% macro target_form(row) %}
   {% set target = row["target_price_cents"] %}
+  {% if online %}
+    {% if target %}{{ target | euro }}{% else %}-{% endif %} {{ below_target(row) }}
+  {% else %}
   <form method="post" action="/watchlist/{{ row['blueprint_id'] }}/soglia"
         style="display: flex; gap: 4px; align-items: center; white-space: nowrap">
     <input type="hidden" name="back" value="{{ request.url.path }}{% if request.url.query %}?{{ request.url.query }}{% endif %}">
@@ -12,20 +22,24 @@
            value="{% if target %}{{ target | euro }}{% endif %}"
            style="width: 6.5em; text-align: right">
     <button type="submit" class="ghost small">Salva</button>
-    {% if target and row["min_price_cents"] is not none and row["min_price_cents"] <= target %}
-      <span class="tag warn" title="Il minimo e' gia' sotto la soglia">sotto</span>
-    {% endif %}
+    {{ below_target(row) }}
   </form>
+  {% endif %}
 {% endmacro %}
 
 {% block content %}
 <h1>Watchlist</h1>
 <p class="lede">
+  {% if online %}
+  Le carte che segui, ordinate per scostamento dal riferimento. Carte e soglie
+  si modificano dalla dashboard sul PC.
+  {% else %}
   Le carte che segui, ordinate per scostamento dal riferimento. Con una
   <strong>soglia</strong> ricevi un'email quando il prezzo minimo scende
   sotto la cifra che scegli (al massimo una al giorno per carta). Puoi seguire
   anche carte di espansioni non monitorate: scegli il set dalla pagina
   <a href="/search">Cerca</a>.
+  {% endif %}
   {% if selected or selected_rarity %}
     Filtrate per
     {%- if selected %} <strong>{{ selected | upper }}</strong>{% endif %}
@@ -77,7 +91,7 @@
         {% if settings.cardmarket.enabled %}<th class="num">Cardmarket</th>{% endif %}
         <th>30 giorni</th>
         <th>Avvisami sotto</th>
-        <th></th>
+        {% if not online %}<th></th>{% endif %}
       </tr>
     </thead>
     <tbody>
@@ -100,12 +114,14 @@
         {% endif %}
         <td>{{ sparklines.get(row["blueprint_id"], "") | safe }}</td>
         <td>{{ target_form(row) }}</td>
+        {% if not online %}
         <td style="text-align: right">
           <form method="post" action="/watchlist/{{ row['blueprint_id'] }}">
             <input type="hidden" name="back" value="{{ request.url.path }}{% if request.url.query %}?{{ request.url.query }}{% endif %}">
             <button type="submit" class="ghost small">Togli</button>
           </form>
         </td>
+        {% endif %}
       </tr>
       {% endfor %}
     </tbody>
@@ -124,8 +140,9 @@
         Nessuna carta seguita con questi filtri:
         <a href="/watchlist">guarda tutta la watchlist</a>.
       {% else %}
+        {% if online %}Aggiungile dalla dashboard sul PC.{% else %}
         Cercane una dalla pagina <a href="/search">Cerca</a>, anche in altre
-        espansioni, e usa il pulsante "Segui".
+        espansioni, e usa il pulsante "Segui".{% endif %}
       {% endif %}
     {% endcall %}
   {% endif %}
@@ -138,7 +155,7 @@
   <div class="table-scroll">
   <table>
     <thead>
-      <tr><th>Carta</th><th>Set</th><th>Rarita</th><th>Seguita dal</th><th></th></tr>
+      <tr><th>Carta</th><th>Set</th><th>Rarita</th>{% if not online %}<th>Seguita dal</th><th></th>{% endif %}</tr>
     </thead>
     <tbody>
       {% for row in pending %}
@@ -146,6 +163,8 @@
         <td>{{ ui.card_cell(row["blueprint_id"], row["card_name"] or row["blueprint_id"], row["image_url"]) }}</td>
         <td><span class="set-tag">{{ row["expansion_code"] or "?" }}</span></td>
         <td class="sec">{{ row["rarity"] or "-" }}</td>
+        {# Online la data vera non c'e': seguite.json non la porta. #}
+        {% if not online %}
         <td class="sec">{{ row["added_at"] | when }}</td>
         <td style="text-align: right">
           <form method="post" action="/watchlist/{{ row['blueprint_id'] }}">
@@ -153,6 +172,7 @@
             <button type="submit" class="ghost small">Togli</button>
           </form>
         </td>
+        {% endif %}
       </tr>
       {% endfor %}
     </tbody>

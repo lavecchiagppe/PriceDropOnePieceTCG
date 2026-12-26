@@ -366,6 +366,7 @@ def test_owned_cards_are_published_for_the_cloud(settings):
             "nome": "Mr.3(Galdino)",
             "set": "op17",
             "posseduta": True,
+            "solo_posseduta": True,
         }
     ]
     assert cards == {393047: 4769}

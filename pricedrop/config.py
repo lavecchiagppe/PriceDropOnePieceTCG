@@ -88,6 +88,11 @@ class Settings:
     desktop_notifications: bool = True
     schedule_enabled: bool = True
     schedule_interval_minutes: int = 60
+    # Dashboard online in sola lettura (vedi online.py e CLOUD.md).
+    online: bool = False
+    online_password: str | None = None
+    # Repository pubblico da cui scaricare i dati, "proprietario/nome".
+    online_repository: str | None = None
     filters: FilterSettings = field(default_factory=FilterSettings)
     outlier: OutlierSettings = field(default_factory=OutlierSettings)
     trend: TrendSettings = field(default_factory=TrendSettings)
@@ -180,6 +185,9 @@ def load_settings(
         schedule_interval_minutes=max(
             int(schedule.get("interval_minutes", 60)), 5
         ),
+        online=(os.getenv("PRICEDROP_ONLINE") or "").strip() == "1",
+        online_password=os.getenv("PRICEDROP_PASSWORD") or None,
+        online_repository=(os.getenv("PRICEDROP_REPOSITORY") or "").strip() or None,
         filters=FilterSettings(
             conditions=_as_tuple(filters.get("conditions"), str) or FilterSettings().conditions,
             require_cardtrader_zero=bool(filters.get("require_cardtrader_zero", True)),

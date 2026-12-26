@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="refresh" content="5">
+<title>Sto caricando i prezzi - PriceDrop</title>
+<style>
+  :root { color-scheme: light dark; }
+  body {
+    min-height: 100vh; margin: 0; padding: 24px; box-sizing: border-box;
+    display: grid; place-content: center; text-align: center;
+    font: 16px/1.5 system-ui, sans-serif;
+  }
+  h1 { font-size: 22px; margin: 0 0 8px; }
+  p { max-width: 42ch; margin: 0 auto 8px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Sto caricando i prezzi</h1>
+  <p>Il sito si era addormentato. La pagina si apre da sola appena i dati sono pronti.</p>
+  {% if online.state.error %}
+  <p role="alert"><strong>Ultimo tentativo non riuscito.</strong> {{ online.state.error }} Riprovo da solo.</p>
+  {% endif %}
+</main>
+</body>
+</html>

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import Callable, Iterator
@@ -16,10 +17,12 @@ from fastapi.templating import Jinja2Templates
 from .. import analysis, cardmarket, db, queries
 from ..config import Settings, load_settings
 from ..followed import FollowedPublisher
+from ..online import OnlineData
 from ..providers.base import PriceProvider
 from ..providers.cardtrader import CardTraderProvider
 from ..scheduler import CollectionScheduler
 from ..sync import CloudSync, SyncError
+from . import online as online_gate
 from .charts import (
     lines_chart_svg,
     parse_points,
@@ -99,8 +102,16 @@ def create_app(
     settings: Settings | None = None,
     *,
     provider_factory: Callable[[], PriceProvider] | None = None,
+    online_data: OnlineData | None = None,
 ) -> FastAPI:
     settings = settings or load_settings(require_token=False)
+    online: OnlineData | None = None
+    if settings.online:
+        online_gate.check_settings(settings)
+        # Online si guarda soltanto: niente raccolta e niente CardTrader,
+        # qualunque cosa dicano config.toml e le variabili d'ambiente.
+        settings = replace(settings, schedule_enabled=False, cardtrader_token="")
+        online = online_data or OnlineData(settings)
     scheduler = CollectionScheduler(settings)
     # La raccolta vera gira nel cloud: questo porta qui i dati che produce.
     cloud = CloudSync(settings)
@@ -117,14 +128,22 @@ def create_app(
     async def lifespan(app: FastAPI):
         # Lo schema viene creato all'avvio: aprire la dashboard su un progetto
         # appena installato non deve dare errore.
-        db.connect(settings.database_path).close()
+        if online is not None:
+            online.refresh_in_background()
+        else:
+            db.connect(settings.database_path).close()
         scheduler.start()
         try:
             yield
         finally:
             scheduler.stop()
 
-    app = FastAPI(title="PriceDrop One Piece TCG", lifespan=lifespan)
+    app = FastAPI(
+        title="PriceDrop One Piece TCG",
+        lifespan=lifespan,
+        # La descrizione delle rotte online non serve a nessuno.
+        openapi_url=None if online else "/openapi.json",
+    )
 
     @app.middleware("http")
     async def allinea_dal_cloud(request: Request, call_next):
@@ -146,8 +165,12 @@ def create_app(
     templates.env.filters["when"] = _when
     templates.env.globals["filter_url"] = filter_url
 
+    if online is not None:
+        online_gate.install(app, settings, online, templates)
+
     def get_conn() -> Iterator[sqlite3.Connection]:
-        conn = db.connect(settings.database_path)
+        path = online.path if online is not None else settings.database_path
+        conn = db.connect(path)
         try:
             yield conn
             conn.commit()
@@ -188,6 +211,7 @@ def create_app(
                 "settings": settings,
                 "scheduler": scheduler,
                 "cloud": cloud,
+                "online": online,
                 **context,
             },
         )
@@ -308,7 +332,12 @@ def create_app(
             chosen = next((row for row in catalog if row["id"] == wanted), None)
 
         error = None
-        if chosen is not None and not chosen["cards"]:
+        if chosen is not None and not chosen["cards"] and online is not None:
+            error = (
+                "Le carte di questa espansione non sono disponibili online: "
+                "sfogliala dalla dashboard sul PC."
+            )
+        elif chosen is not None and not chosen["cards"]:
             # Prima volta che si sfoglia questo set: l'anagrafica arriva da
             # CardTrader e resta nel database, le visite successive non
             # chiamano piu' l'API.

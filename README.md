@@ -339,6 +339,15 @@ viene notificata due volte. Se il venditore abbassa ancora, quella e una notizia
 nuova e arriva una seconda notifica. La regola di trend notifica al massimo una
 volta al giorno per carta.
 
+## Dashboard online
+
+La dashboard si puo' consultare anche da un indirizzo web, dal telefono e a PC
+spento: una versione in sola lettura, protetta da password, su un hosting
+gratuito. Mostra dashboard, watchlist, carte, mercato e ricerca. La collezione
+resta solo sul PC, e da li' si modificano watchlist e soglie.
+
+Le istruzioni per pubblicarla sono in [CLOUD.md](CLOUD.md#dashboard-online).
+
 ## Confronto con Cardmarket
 
 Le regole qui sopra misurano lo sconto contro le altre inserzioni di CardTrader.

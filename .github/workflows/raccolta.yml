@@ -181,6 +181,24 @@ jobs:
           PRICEDROP_PRUNE_DAYS: "14"
         run: python -m pricedrop prune
 
+      # La dashboard online non ha credenziali: scarica questo file, sempre lo
+      # stesso indirizzo, riscritto a ogni ciclo. Se il passo fallisce il sito
+      # resta sulla copia di prima, e raccolta e backup vanno avanti.
+      - name: Pubblica la copia per la dashboard online
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          copia="$RUNNER_TEMP/pricedrop.db.gz"
+          gzip -c "$DB" > "$copia"
+          if ! gh release view dati-online >/dev/null 2>&1; then
+            gh release create dati-online --prerelease \
+              --title "Dati per la dashboard online" \
+              --notes "Database dei prezzi, riscritto a ogni ciclo di raccolta."
+          fi
+          gh release upload dati-online "$copia" --clobber
+
       - name: Aggiorna la copia durevole, una volta al giorno
         id: backup
         # Gira anche se una rilevazione e' fallita: meglio salvare lo storico

@@ -1,6 +1,6 @@
 # Dashboard online, in sola lettura
 
-Data: 2026-12-26. Stato: da approvare.
+Data: 2026-12-26. Stato: approvato; costruito, la prova su Render è da fare.
 
 ## Perché
 
@@ -127,7 +127,8 @@ giorno, dal riassunto giornaliero, prima di valutare un altro servizio.
 - `pricedrop/online.py` (nuovo): scaricamento, sostituzione della copia,
   watchlist dal file, stato da mostrare.
 - `pricedrop/config.py`: modalità online e password.
-- `pricedrop/web/app.py` e modelli: accesso, sola lettura, pagina di attesa.
+- `pricedrop/web/online.py` (nuovo): password e sola lettura.
+- `pricedrop/web/app.py` e modelli: modalità online, pagina di attesa.
 - `pricedrop/followed.py`: chiave `solo_posseduta`.
 - `.github/workflows/raccolta.yml`: pubblicazione della copia.
 - `render.yaml`, `README.md`, `CLOUD.md`.

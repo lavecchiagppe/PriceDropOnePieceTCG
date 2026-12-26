@@ -106,6 +106,30 @@ def parse_targets(text: str) -> dict[int, int]:
     return result
 
 
+def parse_watchlist(text: str) -> dict[int, int | None]:
+    """Da contenuto del file a {blueprint_id: soglia o None}, solo la watchlist.
+
+    Serve alla dashboard online. A differenza della raccolta non le interessano
+    le carte solo possedute. Solleva ValueError su un file illeggibile, cosi'
+    chi chiama puo' tenere l'elenco precedente invece di svuotarlo.
+    """
+    data = json.loads(text)
+    entries = data.get("carte") if isinstance(data, dict) else None
+    if not isinstance(entries, list):
+        raise ValueError(f"{FOLLOWED_FILENAME} non contiene l'elenco delle carte")
+    owned_only = {
+        entry.get("blueprint_id")
+        for entry in entries
+        if isinstance(entry, dict) and entry.get("solo_posseduta")
+    }
+    targets = parse_targets(text)
+    return {
+        blueprint_id: targets.get(blueprint_id)
+        for blueprint_id in parse_followed(text)
+        if blueprint_id not in owned_only
+    }
+
+
 def followed_targets(conn: sqlite3.Connection, path: Path | None) -> dict[int, int]:
     """Le soglie di prezzo delle carte seguite, dal file e dal database.
 
@@ -167,7 +191,7 @@ def build_payload(conn: sqlite3.Connection) -> dict:
     rows = conn.execute(
         f"""
         SELECT ids.blueprint_id, w.target_price_cents, c.expansion_id,
-               c.name, e.code,
+               c.name, e.code, w.blueprint_id IS NOT NULL AS watched,
                EXISTS (
                    SELECT 1 FROM collection h WHERE h.blueprint_id = ids.blueprint_id
                ) AS owned
@@ -202,6 +226,10 @@ def _entry(row: sqlite3.Row) -> dict:
         entry["soglia_cents"] = int(row["target_price_cents"])
     if row["owned"]:
         entry["posseduta"] = True
+        # La dashboard online legge da qui la watchlist: deve distinguere una
+        # carta seguita e posseduta da una posseduta e basta.
+        if not row["watched"]:
+            entry["solo_posseduta"] = True
     return entry
 
 

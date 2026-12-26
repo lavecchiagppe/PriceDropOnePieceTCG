@@ -12,7 +12,7 @@ Cosa cambia rispetto a ora:
 | Notifiche email e Telegram | si | si, identiche |
 | Toast di Windows | si | no: i runner sono Linux, il canale si disattiva da se |
 | Storico prezzi | `data/pricedrop.db` locale | cache fra i cicli, artifact a ogni ciclo, branch `dati` una volta al giorno |
-| Dashboard | `python -m pricedrop serve` | non esposta online, si allinea al cloud da se' |
+| Dashboard | `python -m pricedrop serve` | facoltativa, in sola lettura: vedi "Dashboard online" |
 
 ## Perche il repository deve essere pubblico
 
@@ -275,3 +275,48 @@ un quarto d'ora circa.
   scenario raro.
 - **Il repository non cresce piu' in modo preoccupante**: un commit al giorno su
   un branch che tiene un solo commit.
+
+## Dashboard online
+
+Una copia della dashboard in sola lettura, raggiungibile da un indirizzo https.
+Gira sul piano gratuito di [Render](https://render.com): non raccoglie prezzi e
+non manda avvisi, legge la copia del database che il workflow pubblica a ogni
+ciclo nella release `dati-online`.
+
+### Pubblicarla
+
+1. Controlla che nella pagina **Releases** del repository ci sia `dati-online`
+   con il file `pricedrop.db.gz`: compare dopo il primo ciclo di raccolta.
+2. Crea un account su Render. Se chiede una carta di pagamento, fermati.
+3. Scegli **New > Blueprint** e indica questo repository. Render legge
+   `render.yaml` e propone il servizio `pricedrop`, piano **Free**.
+4. Alla voce `PRICEDROP_PASSWORD` inserisci una password lunga, almeno 16
+   caratteri, che non usi altrove. Non scriverla nel repository, che e'
+   pubblico.
+5. Conferma e aspetta la fine della pubblicazione. L'indirizzo compare in alto
+   nella pagina del servizio. L'utente e' `pricedrop`.
+
+Su Render non serve nessun'altra chiave: ne' CardTrader, ne' email, ne' GitHub.
+
+### Cosa aspettarsi
+
+- Dopo 15 minuti senza visite il sito si addormenta. La prima apertura dopo
+  richiede circa un minuto, piu' il caricamento dei prezzi: la pagina di attesa
+  si aggiorna da sola.
+- I prezzi hanno al massimo circa mezz'ora. Se l'ultima rilevazione supera
+  un'ora, in cima a ogni pagina compare un avviso.
+- La collezione non c'e': il repository e' pubblico, e pubblicarla mostrerebbe
+  a chiunque quantita' e prezzi d'acquisto. La password protegge il sito, non
+  lo storico dei prezzi e le carte seguite, gia' visibili nel repository.
+
+### Aggiornarla
+
+I dati si aggiornano da soli. Il codice nuovo no: su Render, **Manual Deploy >
+Deploy latest commit**. Per cambiare password, modifica `PRICEDROP_PASSWORD`
+nella pagina **Environment**.
+
+### Spegnerla
+
+Elimina o sospendi il servizio su Render. Per smettere anche di pubblicare la
+copia dei dati, togli dal workflow il passo "Pubblica la copia per la dashboard
+online" ed elimina la release `dati-online`.

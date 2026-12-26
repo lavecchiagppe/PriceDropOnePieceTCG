@@ -372,7 +372,7 @@ class CloudSync:
         gh capisca a quale progetto GitHub rivolgersi. Senza, la dashboard non
         deve mostrare un pulsante che non puo' funzionare.
         """
-        if os.environ.get("PRICEDROP_DISABLE_SYNC"):
+        if self._settings.online or os.environ.get("PRICEDROP_DISABLE_SYNC"):
             return False
         if shutil.which("gh") is None:
             return False

@@ -5,10 +5,15 @@
 {% block content %}
 <h1>Cerca una carta</h1>
 <p class="lede">
+  {% if online %}
+  Fra le carte delle espansioni monitorate e di quelle gia' sfogliate dalla
+  raccolta. Per seguire una carta usa la dashboard sul PC.
+  {% else %}
   Fra le carte delle espansioni monitorate, oppure in qualunque altra
   espansione One Piece: scegline una dal menu per sfogliarla e seguire le carte
   che ti interessano. La raccolta prezzi le seguira' una per una, anche se il
   set non e' in config.toml.
+  {% endif %}
 </p>
 
 <form method="get" action="/search" class="row" style="margin-bottom: 26px">
@@ -79,7 +84,7 @@
   <div class="table-scroll">
   <table>
     <thead>
-      <tr><th>Carta</th><th>Set</th><th>Rarita</th><th class="num">Minimo</th><th style="text-align: right">Azione</th></tr>
+      <tr><th>Carta</th><th>Set</th><th>Rarita</th><th class="num">Minimo</th>{% if not online %}<th style="text-align: right">Azione</th>{% endif %}</tr>
     </thead>
     <tbody>
       {% for row in results %}
@@ -88,6 +93,7 @@
         <td><span class="set-tag">{{ row["expansion_code"] or "?" }}</span></td>
         <td class="sec">{{ row["rarity"] or "-" }}</td>
         <td class="num">{{ row["min_price_cents"] | euro }}</td>
+        {% if not online %}
         <td style="text-align: right">
           <form method="post" action="/watchlist/{{ row['blueprint_id'] }}">
             <input type="hidden" name="back" value="{{ request.url.path }}{% if request.url.query %}?{{ request.url.query }}{% endif %}">
@@ -108,6 +114,7 @@
             </button>
           </form>
         </td>
+        {% endif %}
       </tr>
       {% endfor %}
     </tbody>

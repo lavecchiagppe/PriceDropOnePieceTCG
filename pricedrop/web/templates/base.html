@@ -463,11 +463,16 @@
     <nav>
       <a href="/"{% if path == "/" %} aria-current="page"{% endif %}>Dashboard</a>
       <a href="/watchlist"{% if path.startswith("/watchlist") %} aria-current="page"{% endif %}>Watchlist</a>
+      {% if not online %}
       <a href="/collection"{% if path.startswith("/collection") %} aria-current="page"{% endif %}>Collezione</a>
+      {% endif %}
       <a href="/market"{% if path.startswith("/market") %} aria-current="page"{% endif %}>Mercato</a>
       <a href="/search"{% if path.startswith("/search") %} aria-current="page"{% endif %}>Cerca</a>
     </nav>
     {% set back_to = request.url.path ~ ("?" ~ request.url.query if request.url.query else "") %}
+    {% if online %}
+    <span class="sec">Sola lettura</span>
+    {% else %}
     <div class="row" style="gap: 8px">
       {% if cloud.enabled %}
       {# Il sync e' il gesto normale: la raccolta gira nel cloud, qui si
@@ -498,10 +503,20 @@
         </button>
       </form>
     </div>
+    {% endif %}
   </div>
 </header>
 
 <div class="wrap">
+{% if online and online.stale %}
+<div class="notice warn" role="alert">
+  <span class="icon" aria-hidden="true">!</span>
+  <span>
+    <strong>Prezzi non aggiornati.</strong>
+    L'ultima rilevazione e' del {{ online.state.last_reading_at | when }}.
+  </span>
+</div>
+{% endif %}
 {% block content %}{% endblock %}
 
 <footer>
@@ -512,7 +527,16 @@
     </svg>
   </span>
   <span>
-    {% if scheduler.enabled %}
+    {% if online %}
+      Prezzi rilevati il {{ online.state.last_reading_at | when }}.
+      Watchlist e collezione si modificano dal PC.
+      {% if online.state.error %}
+        <br><span style="color: var(--neg)">Aggiornamento non riuscito: {{ online.state.error }}</span>
+      {% endif %}
+      {% if online.state.watchlist_error %}
+        <br><span style="color: var(--neg)">Carte seguite non aggiornate: {{ online.state.watchlist_error }}</span>
+      {% endif %}
+    {% elif scheduler.enabled %}
       Raccolta automatica ogni {{ scheduler.interval_minutes }} minuti, su questo PC.
       {% if scheduler.next_run_at %}Prossima intorno alle {{ scheduler.next_run_at | when }}.{% endif %}
     {% elif cloud.enabled %}
